@@ -86,3 +86,53 @@ All data passing between modules is strictly validated using [Pandera](https://p
    ```bash
    make lint
    ```
+
+---
+
+## 5. Running the Pipeline
+
+`make run-pipeline` rebuilds the processed tables in `data/processed/` from the raw inputs in `data/raw/`. Every table is validated against its contract schema before the next stage reads it.
+
+### Prerequisite
+
+The `stations` stage reads the frozen Futár snapshot named in `config/default_config.yaml` (`stations.snapshot_file`). `data/raw/` is git-ignored, so restore the file first as described in `docs/ingestion_notes.md` §10.2. Without it the run stops at `stations` with `FAILED`.
+
+### Stage order
+
+| # | Stage | Output in `data/processed/` | Reads |
+|---|---|---|---|
+| 1 | `stations` | `stations.parquet` | raw Futár snapshot |
+| 2 | `population` | `population.parquet` | (module pending, #23) |
+| 3 | `edges` | `edges.parquet` | (module pending, #15) |
+| 4 | `candidates` | `station_candidates.parquet` | stations, population, edges |
+| 5 | `trips` | `trip_matrix.parquet` | stations, population |
+| 6 | `routes` | `routes.parquet` | trip_matrix, edges |
+| 7 | `volumes` | `edge_volumes.parquet` | routes |
+| 8 | `scores` | `edge_scores.parquet` | edges, edge_volumes |
+| 9 | `corridors` | `corridors.parquet` | edges, edge_scores |
+
+The scenario stage that runs all three scenarios (`baseline`, `lane_aware`, `population_only`) is added after `corridors` once the scenario runner exists (#61, #57). Until then the `trips` stage builds the `baseline` scenario only.
+
+A stage whose module is not implemented yet does not fail the run. It reports `BLOCKED` with the issue that owns it, and stages that need its output report `BLOCKED` with that issue too. If a valid output file is already on disk, the stage reports `EXISTING` and later stages use the file. The full list of statuses is in `docs/ingestion_notes.md` §10.4.
+
+### Environment variables
+
+None. The pipeline reads only the saved snapshot and makes no API requests. `BKK_FUTAR_API_KEY` is needed only to fetch a **new** Futár snapshot (`docs/ingestion_notes.md` §10.3).
+
+### Commands
+
+```bash
+# Run every stage
+make run-pipeline
+
+# Run one stage, reading its inputs from data/processed/
+make run-pipeline PIPELINE_ARGS="--stage trips"
+
+# Also write the results as JSON
+make run-pipeline PIPELINE_ARGS="--report-json pipeline_report.json"
+
+# Rebuild from a clean clone and compare with the committed tables
+python scripts/check_reproducibility.py
+```
+
+With `--stage`, earlier stages are not run. An input that a blocked stage would produce is still reported as `BLOCKED` with the owning issue. An input missing for any other reason makes the stage `FAILED`, and the detail names the file. `scripts/run_pipeline.py` exits with 1 if any stage fails and with 2 for an unknown stage name; `make` then reports the recipe as failed.

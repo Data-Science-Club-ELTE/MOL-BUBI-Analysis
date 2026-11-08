@@ -110,6 +110,14 @@ The pipeline and the reproducibility check need no environment variables. They r
 make run-pipeline
 ```
 
+To run one stage on the inputs already in `data/processed/`:
+
+```bash
+make run-pipeline PIPELINE_ARGS="--stage trips"
+```
+
+Earlier stages are skipped. A missing input that a blocked stage would produce still reports `BLOCKED` with the owning issue; any other missing input makes the stage `FAILED`.
+
 This runs `scripts/run_pipeline.py`. The script runs these stages in order: `stations`, `population`, `edges`, `candidates`, `trips`, `routes`, `volumes`, `scores`, `corridors`. Each stage validates its output against its schema through `bubi.contracts.io` before the next stage starts. Outputs go to a temporary file first and replace the real file only after validation. If the new table equals the file already on disk, the file is left untouched.
 
 | Status | Meaning |

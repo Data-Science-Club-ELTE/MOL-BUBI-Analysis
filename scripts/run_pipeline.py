@@ -17,6 +17,7 @@ so a failed stage never leaves a half-written table behind.
 
   python scripts/run_pipeline.py                      # same as `make run-pipeline`
   python scripts/run_pipeline.py --report-json report.json
+  python scripts/run_pipeline.py --stage trips        # one stage, inputs read from disk
 """
 
 from __future__ import annotations
@@ -199,9 +200,17 @@ def build_stages(config: dict) -> list[Stage]:
     ]
 
 
-def run_pipeline(root: Path, config: dict) -> list[StageResult]:
-    """Run every stage under ``root`` and return one result per stage."""
+def run_pipeline(root: Path, config: dict, only: str | None = None) -> list[StageResult]:
+    """Run every stage under ``root`` and return one result per stage.
+
+    With ``only``, run just that stage on the inputs already on disk and return its result.
+    Earlier stages are not run, but a missing input that a blocked stage would produce is
+    still reported as BLOCKED with the owning issue, exactly as in a full run.
+    """
     stages = build_stages(config)
+    if only is not None and only not in {stage.name for stage in stages}:
+        names = ", ".join(stage.name for stage in stages)
+        raise ValueError(f"unknown stage {only!r}; stages are: {names}")
     producer = {stage.output: stage for stage in stages}
     unavailable: set[str] = set()  # outputs of blocked stages that are not on disk
     results: list[StageResult] = []
@@ -209,6 +218,12 @@ def run_pipeline(root: Path, config: dict) -> list[StageResult]:
 
     for stage in stages:
         output = root / stage.output
+        if only is not None and stage.name != only:
+            # Skipped, but its output counts as unavailable if a full run would block it.
+            waits = stage.run is None or any(path in unavailable for path in stage.inputs)
+            if waits and not output.exists():
+                unavailable.add(stage.output)
+            continue
         if failed:
             results.append(StageResult(stage.name, NOT_RUN, stage.output))
             continue
@@ -341,11 +356,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=REPO_ROOT, help="repository root")
     parser.add_argument("--config", type=Path, help="default: <root>/config/default_config.yaml")
     parser.add_argument("--report-json", type=Path, help="also write the results as JSON")
+    parser.add_argument(
+        "--stage", help="run only this stage, reading its inputs from disk (e.g. trips)"
+    )
     args = parser.parse_args(argv)
 
     config_path = args.config or args.root / DEFAULT_CONFIG
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    results = run_pipeline(args.root, config)
+    try:
+        results = run_pipeline(args.root, config, only=args.stage)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     print(format_report(results))
     if args.report_json:

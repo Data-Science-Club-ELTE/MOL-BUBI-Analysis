@@ -264,6 +264,48 @@ def test_main_exit_code_and_json_report(tmp_path, config):
     assert '"status": "BLOCKED"' in report.read_text(encoding="utf-8")
 
 
+def test_single_stage_runs_only_that_stage(tmp_path, config):
+    # No raw snapshot: the stations stage would fail, so this passes only if it is skipped.
+    _place(tmp_path, "sample_stations.parquet", "stations")
+    _place(tmp_path, "sample_population.parquet", "population")
+
+    results = rp.run_pipeline(tmp_path, config, only="trips")
+
+    assert [(r.stage, r.status) for r in results] == [("trips", rp.DONE)]
+    processed = sorted(path.name for path in (tmp_path / "data" / "processed").iterdir())
+    assert processed == ["population.parquet", "stations.parquet", "trip_matrix.parquet"]
+
+
+def test_single_stage_names_the_issue_it_waits_on(tmp_path, config):
+    _with_raw_snapshot(tmp_path / "full")
+    full = _by_stage(rp.run_pipeline(tmp_path / "full", config))
+
+    for name in ("routes", "volumes", "scores", "corridors"):
+        (single,) = rp.run_pipeline(tmp_path / "single", config, only=name)
+        assert single.status == rp.BLOCKED
+        assert single.detail == full[name].detail
+
+
+def test_single_stage_reports_a_missing_input_of_an_implemented_stage(tmp_path, config):
+    _place(tmp_path, "sample_population.parquet", "population")
+
+    (trips,) = rp.run_pipeline(tmp_path, config, only="trips")
+
+    assert trips.status == rp.FAILED
+    assert "data/processed/stations.parquet" in trips.detail
+
+
+def test_unknown_stage_is_rejected(tmp_path, config):
+    with pytest.raises(ValueError, match="unknown stage 'trip'"):
+        rp.run_pipeline(tmp_path, config, only="trip")
+
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    with pytest.raises(SystemExit) as exit_info:
+        rp.main(["--root", str(tmp_path), "--config", str(config_path), "--stage", "trip"])
+    assert exit_info.value.code == 2
+
+
 @pytest.mark.parametrize(
     ("status", "changed", "committed", "verdict"),
     [
