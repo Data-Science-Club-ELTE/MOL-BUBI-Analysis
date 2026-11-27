@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any, Optional
 
@@ -248,7 +249,7 @@ def route_station_pairs(
                 "start_station_id": start_sid,
                 "end_station_id": end_sid,
                 "route_type": "synthetic",
-                "edges": ",".join(edge_list) if edge_list else "",
+                "edges": json.dumps(edge_list),
                 "trip_count": float(row["trip_count"]),
             }
         )

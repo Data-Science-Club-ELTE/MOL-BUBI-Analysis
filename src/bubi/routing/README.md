@@ -45,7 +45,7 @@ table and runs the stages that consume it.
 | `start_station_id` | `str` | Origin station ID |
 | `end_station_id` | `str` | Destination station ID |
 | `route_type` | `str` | `"synthetic"` (or `"observed"` for real data) |
-| `edges` | `str` / `list` | Ordered list of `edge_id`s traversed |
+| `edges` | `str` | JSON array of `edge_id`s traversed, in order, for example `["u-v-0", "v-w-0"]`; observed routes may use a list |
 | `trip_count` | `float` | Number of trips on this route |
 
 ---

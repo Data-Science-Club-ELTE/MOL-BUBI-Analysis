@@ -100,7 +100,7 @@ Trips between stations and the street path they take.
 - **References:** `start_station_id`, `end_station_id` → `stations.station_id`; each item in `edges` → `edges.edge_id`
 - **Producer:** Routing Engine (`src/bubi/routing/`); observed routes from Station Ingestion *(to confirm)*
 - **Consumers:** Corridor Scoring
-- **Note:** `edges` format is not fixed (list or JSON string). Pick one format. *(to confirm)*
+- **Note:** The synthetic router writes a JSON array string such as `["u-v-0", "v-w-0"]`. The observed-route converter writes a list. `RoutesSchema` allows both, and consumers parse both.
 
 ## 6. `edge_scores` — `EdgeScoresSchema`
 

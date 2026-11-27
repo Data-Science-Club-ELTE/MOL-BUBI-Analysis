@@ -8,6 +8,7 @@ import pandas as pd
 
 from bubi.contracts.io import load_contract_table
 from bubi.contracts.schemas import RoutesSchema
+from bubi.corridors import calculate_edge_route_volumes
 
 ROOT = Path(__file__).parents[1]
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -35,6 +36,8 @@ def test_build_routes_on_fixtures():
     assert not validated.empty
     assert set(validated["scenario"]) == {"baseline"}
     assert validated["route_type"].eq("synthetic").all()
+    assert validated["edges"].str.startswith("[").all()
+    assert not calculate_edge_route_volumes(validated).empty
     assert report["total_pairs"] == len(trips)
     assert report["routed_pairs"] == len(validated)
 
