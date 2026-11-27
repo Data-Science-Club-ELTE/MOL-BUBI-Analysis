@@ -175,6 +175,30 @@ corridors   BLOCKED   data/processed/corridors.parquet  upstream: scores (via vo
 - `routes` now waits on per-edge grades (#31): the frozen edges table has no `grade` column yet,
   and the router's uphill penalty needs it. `scores` and `corridors` no longer wait on `edges`.
 
+#### Run with grades (#31)
+
+The edges table now carries `grade`, `is_bridge` and `is_tunnel`, so the `routes` stage has a real
+input. Routing all 126,380 baseline pairs costs about 150 ms per pair on the frozen graph, which is
+over five hours, so the route build is a separate command, `make routes` (or
+`scripts/build_routes.py`). The pipeline validates `routes.parquet` and runs the stages that consume it.
+
+Result on 2026-11-27, after the elevation build:
+
+```text
+stations    DONE      data/processed/stations.parquet  704 rows, unchanged
+population  DONE      data/processed/population.parquet  8155 rows, unchanged
+edges       EXISTING  data/processed/edges.parquet  built by scripts/build_network.py; using existing file (744298 rows)
+candidates  BLOCKED   data/processed/station_candidates.parquet  module not implemented yet, owned by #39
+trips       DONE      data/processed/trip_matrix.parquet  126380 rows, unchanged
+routes      BLOCKED   data/processed/routes.parquet  not on disk; build it with scripts/build_routes.py
+volumes     BLOCKED   data/processed/edge_volumes.parquet  upstream: routes (scripts/build_routes.py)
+scores      BLOCKED   data/processed/edge_scores.parquet  upstream: volumes (via routes (scripts/build_routes.py))
+corridors   BLOCKED   data/processed/corridors.parquet  upstream: scores (via volumes (via routes (scripts/build_routes.py)))
+```
+
+No stage fails, and the run leaves every existing table unchanged. Once `routes.parquet` exists,
+`volumes`, `scores` and `corridors` run in the same command.
+
 `tests/test_run_pipeline.py` covers the same stages with a small generated raster and the sample edges and routes fixtures, and checks that a second run rewrites nothing. List cells, such as `corridors.edge_ids`, come back from Parquet as NumPy arrays, so the "unchanged" check compares them as tuples.
 
 ### 10.5 Reproducibility check

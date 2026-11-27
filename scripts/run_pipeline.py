@@ -171,13 +171,14 @@ def build_stages(config: dict) -> list[Stage]:
             blocked_by="#39",
         ),
         Stage("trips", (stations, population), trips, "trip_matrix", run=_run_trips),
+        # Routing 126k pairs takes hours (#77), so the route build is its own
+        # command and the pipeline only validates and consumes its output.
         Stage(
             "routes",
-            (trips, edges),
+            (trips, edges, stations),
             routes,
             "routes",
-            blocked_by="#31",
-            reason="edges have no grade yet",
+            built_by="scripts/build_routes.py",
         ),
         Stage(
             "volumes",

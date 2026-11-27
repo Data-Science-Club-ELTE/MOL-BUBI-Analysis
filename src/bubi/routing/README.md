@@ -28,6 +28,16 @@
 ### Output: `routes` table
 Parquet file saved to `data/processed/routes.parquet` (tested against `tests/fixtures/sample_routes.parquet`).
 
+Build it with the standalone command, not as a `run-pipeline` stage:
+
+```bash
+make routes          # or: .venv/bin/python scripts/build_routes.py
+```
+
+The baseline matrix has 126,380 station pairs and one pair costs about 150 ms on the frozen graph,
+so the full build runs for hours. `#77` measures that cost. `run_pipeline.py` only validates the
+table and runs the stages that consume it.
+
 | Field | Type | Description |
 |---|---|---|
 | `scenario` | `str` | `"baseline"`, `"lane_aware"`, or `"population_only"` |
