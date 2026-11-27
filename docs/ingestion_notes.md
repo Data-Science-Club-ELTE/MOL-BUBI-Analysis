@@ -76,7 +76,9 @@ A second request about 4.5 hours later (21:08 UTC, 962 records) was compared wit
 | Second Futár snapshot and both `.meta.json` files | `data/raw/` | No | Same Drive folder | None; kept as evidence (§6) |
 | Processed stations table | `data/processed/stations.parquet` | Yes | The repository | Input to `candidates` and `trips` |
 | Population raster | `data/raw/pop_2026_budapest_bbox.tif` (492 × 312 window of `hun_pop_2026_CN_100m_R2025A_v1.tif`; same window as the earlier `worldpop2026_density.tif`) | No (`data/raw/` is ignored) | Drive `MOL-BUBI_DSC/raw_population` | `population`; ODbL 1.0, see `docs/population_source.md` |
-| OSM street and walking graphs | Not decided | No | Not decided | `edges` (#15); snapshot date is an open question in `docs/source_inventory.md` §1 |
+| OSM extract and frozen graphs | `data/raw/hungary-261121.osm.pbf`; `data/raw/budapest_osm_20261121-bike.graphml.gz` and `-walk.graphml.gz` | No (`data/raw/` is ignored) | Project Drive | `edges` (#15); freeze `budapest_osm_20261121` |
+| Copernicus DEM GLO-30 tiles | `data/raw/dem/copernicus_glo30/Copernicus_DSM_COG_10_N47_00_E018_00_DEM.tif` and `...E019...` | No | Public AWS bucket; commands in `docs/dem_source.md` §6 | `edges` and `node_elevations` (#31); checked against `network.elevation_dem_tiles` |
+| Copernicus water masks | `..._N47_00_E018_00_WBM.tif` and `...E019...` in the same directory | No | Same bucket, `AUXFILES/` prefix | #31; checked against `network.elevation_water_mask_tiles` |
 | Real trips and GPS points | None received | No | None | Not wired into the pipeline yet; see `src/bubi/ingestion/README.md` §8 |
 
 Git ignores `data/raw/`, `data/cache/`, `data/interim/` and `.env`. Git does **not** ignore `data/processed/`, so tables written there by the pipeline show up as untracked files until someone decides to commit them.
@@ -92,6 +94,7 @@ sha256sum data/raw/futar_bicycle_rental_20261018T163442Z.json
 ```
 
 4. Download `pop_2026_budapest_bbox.tif` from the Drive folder `MOL-BUBI_DSC/raw_population` and put it in `data/raw/`. Its SHA-256 is listed in §11. The `population` stage fails and names this file if it is missing.
+5. Download the two DEM tiles and the two water masks with the commands in `docs/dem_source.md` §6, into `data/raw/dem/copernicus_glo30/`. `scripts/build_network.py` checks each file against the SHA-256 values in `network.elevation_dem_tiles` and `network.elevation_water_mask_tiles`, so a truncated or different download stops the build.
 
 ### 10.3 Environment variables
 

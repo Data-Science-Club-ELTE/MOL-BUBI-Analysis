@@ -1,7 +1,7 @@
 {
   "frozen_graph_version": "budapest_osm_20261121",
   "osm_extract_date": "2026-11-21",
-  "osmnx_version": "2.1.1",
+  "osmnx_version": "2.2.0",
   "bbox": [
     18.92,
     47.35,
@@ -15,7 +15,7 @@
   "networks": {
     "bike": {
       "file": "data/raw/budapest_osm_20261121-bike.graphml.gz",
-      "sha256": "3cf0998f503d5783c912c764466a17d9670c2db9039d717ff9f479876a5e4256",
+      "sha256": "a4352ce39f0a683c46a2e30b806f27b36968e0b52e910beb90fd5c3fe3a996c8",
       "bytes": 22859162,
       "nodes": 369755,
       "edges": 744298,
@@ -23,8 +23,8 @@
     },
     "walk": {
       "file": "data/raw/budapest_osm_20261121-walk.graphml.gz",
-      "sha256": "86841a4f16b8f7ac8dcb8c8d24c4b97158001cc0525c1d53c7d4ee81daad1b02",
-      "bytes": 29462383,
+      "sha256": "9d5cfa6fe31d14813d2d0633cc7ac8ed8849ba3fd6b31c7e7ae441fecc2b6072",
+      "bytes": 29462384,
       "nodes": 465555,
       "edges": 1036206,
       "crs": "epsg:4326"
@@ -34,6 +34,75 @@
     "file": "data/processed/edges.parquet",
     "rows": 744298,
     "dedicated_lane_share": 0.041,
-    "sha256": "f5b1bfaaf34462a6e2531fc121db944b3c1f16fc58502949a359fef45b10e3c2"
+    "sha256": "c9c518f26afa769ee59281d6be6bcbf3bf20a714c432f6617ffb0b971b5354fb"
+  },
+  "elevation": {
+    "source": "copernicus_glo30_2021",
+    "sampling": "bilinear",
+    "smoothing_window": 3,
+    "deadband_m": 2.0,
+    "max_grade": 0.25,
+    "dem_tiles": [
+      {
+        "file": "Copernicus_DSM_COG_10_N47_00_E018_00_DEM.tif",
+        "sha256": "7b44e390c85883b602e7f31fb76b5b4daa706d7d250bc195ff5e0dc9c6073801"
+      },
+      {
+        "file": "Copernicus_DSM_COG_10_N47_00_E019_00_DEM.tif",
+        "sha256": "721c200cbe71cb23e8b6769361bb53ef4674a4bb622b60c813c4c0ec277390d7"
+      }
+    ],
+    "water_mask_tiles": [
+      {
+        "file": "Copernicus_DSM_COG_10_N47_00_E018_00_WBM.tif",
+        "sha256": "8168042136b028a3f03641ec20477afe63dbe56711e708ce86109bfd60d4f012"
+      },
+      {
+        "file": "Copernicus_DSM_COG_10_N47_00_E019_00_WBM.tif",
+        "sha256": "52ecb59b080ca75a3b13b03b226332624b77d28f75346f0b1b291cc82a1b975f"
+      }
+    ],
+    "node_table": {
+      "file": "data/processed/node_elevations.parquet",
+      "rows": 369755,
+      "sha256": "321d0dd92a16ed52664b9119449026b62df687854a2d8664b04a52f7d5d33e4c"
+    },
+    "structures": {
+      "bridge": {
+        "edges": 2526,
+        "components": 688,
+        "interpolated_components": 181,
+        "interpolated_nodes": 826,
+        "already_ground": 485,
+        "skipped_no_land_boundary": 22,
+        "skipped_singular": 0
+      },
+      "tunnel": {
+        "edges": 1284,
+        "components": 383,
+        "interpolated_components": 140,
+        "interpolated_nodes": 454,
+        "already_ground": 234,
+        "skipped_no_land_boundary": 9,
+        "skipped_singular": 0
+      }
+    },
+    "nodes": {
+      "total": 369755,
+      "by_source": {
+        "dem": 367991,
+        "bridge_interpolated": 824,
+        "missing": 486,
+        "tunnel_interpolated": 454
+      },
+      "missing": 486,
+      "on_water": 566
+    },
+    "edges": {
+      "total": 744298,
+      "zeroed_by_deadband": 678185,
+      "capped": 3167,
+      "missing_grade": 1190
+    }
   }
 }

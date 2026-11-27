@@ -51,10 +51,15 @@ Street network segments from OpenStreetMap, one row per directed edge.
 | `osm_way_id` | integer | ID of the source OSM way | Not null (not unique: one way can produce several edges) |
 | `length_m` | float | Edge length in metres | Not null, > 0 |
 | `has_dedicated_lane` | boolean | True if this direction has a dedicated bike lane | Not null |
+| `is_bridge` | boolean | True when the OSM way carries a bridge tag | Not null |
+| `is_tunnel` | boolean | True when the OSM way carries a tunnel tag | Not null |
+| `grade` | float | Signed rise over `length_m` for this direction; positive is uphill | Not null, between -0.25 and 0.25 |
 | `geometry` | LineString | Shape of the edge | Not null |
 
 - **Key:** `edge_id`
 - **Extra columns allowed** (`strict=False`), e.g. `u`, `v`, `grade` (slope).
+- **Grade rules:** height differences at or below 2.0 m are inside the DEM's stated error and become
+  `grade = 0`; the result is capped at 0.25. See `docs/dem_source.md` section 8.
 - **Producer:** Network & Lanes (`src/bubi/network/`)
 - **Consumers:** Routing Engine, Corridor Scoring, Station Scoring, Dashboard *(to confirm)*
 - **Open question:** CRS of `geometry` is not fixed in the schema (assumed EPSG:4326). *(to confirm)*

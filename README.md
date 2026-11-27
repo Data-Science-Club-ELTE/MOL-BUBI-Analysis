@@ -59,7 +59,7 @@ All data passing between modules is strictly validated using [Pandera](https://p
 
 1. `stations`: `station_id`, `name`, `lat`, `lon`
 2. `population`: `cell_id` (H3 res 9), `population`
-3. `edges`: `edge_id` (`u-v-key`), `osm_way_id`, `length_m`, `has_dedicated_lane`, `geometry` (LineString)
+3. `edges`: `edge_id` (`u-v-key`), `osm_way_id`, `length_m`, `has_dedicated_lane`, `is_bridge`, `is_tunnel`, `grade`, `geometry` (LineString)
 4. `station_candidates`: `scenario`, `cell_id`, `population`, `lane_connectivity`, `score`, `rank`
 5. `routes`: `scenario`, `start_station_id`, `end_station_id`, `route_type`, `edges`, `trip_count`
 6. `edge_scores`: `scenario`, `edge_id`, `volume`, `score`, `rank`
