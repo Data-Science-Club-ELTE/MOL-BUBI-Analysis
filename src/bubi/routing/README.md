@@ -34,8 +34,9 @@ Build it with the standalone command, not as a `run-pipeline` stage:
 make routes          # or: .venv/bin/python scripts/build_routes.py
 ```
 
-The baseline matrix has 126,380 station pairs and one pair costs about 150 ms on the frozen graph,
-so the full build runs for hours. `#77` measures that cost. `run_pipeline.py` only validates the
+The baseline matrix has 126,380 station pairs. The router groups them by origin, so one Dijkstra
+serves every destination of a source. A 20-origin sample on the 2026-11-27 freeze projects the full
+build at roughly 15 minutes. `#77` measures the real cost. `run_pipeline.py` only validates the
 table and runs the stages that consume it.
 
 | Field | Type | Description |

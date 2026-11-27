@@ -178,9 +178,10 @@ corridors   BLOCKED   data/processed/corridors.parquet  upstream: scores (via vo
 #### Run with grades (#31)
 
 The edges table now carries `grade`, `is_bridge` and `is_tunnel`, so the `routes` stage has a real
-input. Routing all 126,380 baseline pairs costs about 150 ms per pair on the frozen graph, which is
-over five hours, so the route build is a separate command, `make routes` (or
-`scripts/build_routes.py`). The pipeline validates `routes.parquet` and runs the stages that consume it.
+input. The router groups pairs by origin: one Dijkstra serves every destination of a source, so the
+126,380-pair build is projected at roughly 15 minutes from a 20-origin sample, instead of hours of
+per-pair searches. The route build stays a separate command, `make routes` (or
+`scripts/build_routes.py`), and the pipeline validates `routes.parquet` and runs its consumers.
 
 Result on 2026-11-27, after the elevation build:
 

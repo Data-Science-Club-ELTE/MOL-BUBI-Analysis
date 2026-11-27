@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Build the routes table from the frozen edges, stations, and trip matrix.
 
-Routing the 126,380 baseline station pairs takes hours on the current engine
-(`#77` measures the cost), so this is a separate command instead of a
-`run_pipeline.py` stage. The pipeline validates the resulting table and runs the
-stages that consume it.
+The router groups pairs by origin, but the 126,380-pair build still takes minutes,
+so this is a separate command instead of a `run_pipeline.py` stage. The pipeline
+validates the resulting table and runs the stages that consume it.
 
     .venv/bin/python scripts/build_routes.py
 

@@ -4,6 +4,7 @@ import networkx as nx
 import pandas as pd
 import pytest
 
+import bubi.routing.router as router_module
 from bubi.routing.map_matching import CorridorMatcher, make_corridor_matcher
 from bubi.routing.report import NO_PATH, STATION_TOO_FAR, STATION_UNKNOWN, unroutable_report
 from bubi.routing.router import (
@@ -296,6 +297,38 @@ def test_route_cache_avoids_recomputation():
     _df2, report2 = route_station_pairs(graph, trips2, stations, route_cache=cache)
     assert report2["pairs_computed"] == 0
     assert report2["pairs_cached"] == 1
+
+
+def test_grouped_routing_matches_per_pair_on_a_tied_grid(monkeypatch):
+    """One source search and one search per pair return the same edges, ties included."""
+    side = 4
+    graph = nx.MultiDiGraph()
+    for row in range(side):
+        for col in range(side):
+            node = f"n{row}{col}"
+            if col + 1 < side:
+                east = f"n{row}{col + 1}"
+                graph.add_edge(node, east, key=0, length_m=100.0, grade=0.0)
+                graph.add_edge(east, node, key=0, length_m=100.0, grade=0.0)
+            if row + 1 < side:
+                south = f"n{row + 1}{col}"
+                graph.add_edge(node, south, key=0, length_m=100.0, grade=0.0)
+                graph.add_edge(south, node, key=0, length_m=100.0, grade=0.0)
+
+    stations = _station_df(*[f"n{row}{col}" for row in range(side) for col in range(side)])
+    trips = _trips(
+        *[("n00", station, 1.0) for station in stations["station_id"] if station != "n00"]
+    )
+
+    monkeypatch.setattr(router_module, "MIN_GROUPED_TARGETS", 1)
+    grouped, grouped_report = route_station_pairs(graph, trips, stations, alpha=3.0)
+
+    monkeypatch.setattr(router_module, "MIN_GROUPED_TARGETS", 10_000)
+    per_pair, per_pair_report = route_station_pairs(graph, trips, stations, alpha=3.0)
+
+    pd.testing.assert_frame_equal(grouped, per_pair)
+    assert grouped_report["pairs_computed"] == per_pair_report["pairs_computed"]
+    assert grouped_report["pairs_cached"] == per_pair_report["pairs_cached"]
 
 
 def test_identical_routes_merged_by_summing_trip_count():
