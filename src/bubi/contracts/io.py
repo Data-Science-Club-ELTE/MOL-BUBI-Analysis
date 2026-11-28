@@ -45,8 +45,13 @@ def save_contract_table(
     table_name: str,
     output_path: Union[str, Path],
     validate: bool = True,
+    *,
+    compression: str | None = None,
 ) -> Path:
-    """Validate and persist a contract table to Parquet/GeoParquet."""
+    """Validate and persist a contract table to Parquet/GeoParquet.
+
+    ``compression`` is passed to pandas; ``None`` keeps its default (snappy).
+    """
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -58,9 +63,9 @@ def save_contract_table(
             df = df.set_crs("EPSG:4326")
         elif df.crs.to_string() != "EPSG:4326":
             df = df.to_crs("EPSG:4326")
-        df.to_parquet(path)
+        df.to_parquet(path, compression=compression)
     else:
-        df.to_parquet(path, index=False)
+        df.to_parquet(path, index=False, compression=compression)
 
     return path
 

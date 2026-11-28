@@ -47,7 +47,7 @@ def write_routes(routes: pd.DataFrame, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
     try:
-        save_contract_table(routes, "routes", tmp)
+        save_contract_table(routes, "routes", tmp, compression="zstd")
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
