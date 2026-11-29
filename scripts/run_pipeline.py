@@ -29,6 +29,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 import pandas as pd
@@ -45,6 +46,7 @@ from bubi.demand import generate_synthetic_trips
 from bubi.ingestion import ingest_futar_stations
 from bubi.ingestion.futar_snapshot import IngestionError
 from bubi.population.grid import aggregate_population_to_h3
+from bubi.stations import build_station_candidates
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = Path("config/default_config.yaml")
@@ -98,6 +100,21 @@ def _run_population(inputs: list[Path], config: dict) -> pd.DataFrame:
         raster_path,
         h3_resolution=config["spatial"]["h3_resolution"],
         bbox=tuple(config["spatial"]["study_area_bbox"]),
+    )
+
+
+def _run_candidates(inputs: list[Path], config: dict) -> pd.DataFrame:
+    stations_path, population_path, edges_path = inputs
+    scoring = config["station_scoring"]
+    return build_station_candidates(
+        load_contract_table("population", population_path),
+        load_contract_table("stations", stations_path),
+        load_contract_table("edges", edges_path),
+        min_population=config["demand"]["population_threshold_per_cell"],
+        walk_coverage_threshold_m=scoring["walk_coverage_threshold_m"],
+        reach_m=scoring["R"],
+        n_stations=scoring["candidate_n"],
+        min_spacing_m=scoring["min_spacing_m"],
     )
 
 
@@ -168,7 +185,7 @@ def build_stages(config: dict) -> list[Stage]:
             (stations, population, edges),
             f"{PROCESSED}/station_candidates.parquet",
             "station_candidates",
-            blocked_by="#39",
+            run=_run_candidates,
         ),
         Stage("trips", (stations, population), trips, "trip_matrix", run=_run_trips),
         # Routing 126k pairs takes hours (#77), so the route build is its own
@@ -199,9 +216,13 @@ def build_stages(config: dict) -> list[Stage]:
     ]
 
 
-def run_pipeline(root: Path, config: dict) -> list[StageResult]:
-    """Run every stage under ``root`` and return one result per stage."""
+def run_pipeline(root: Path, config: dict, *, stage_name: str | None = None) -> list[StageResult]:
+    """Run the pipeline or a single stage using inputs already on disk."""
     stages = build_stages(config)
+    if stage_name is not None:
+        stages = [stage for stage in stages if stage.name == stage_name]
+        if not stages:
+            raise ValueError(f"unknown pipeline stage: {stage_name}")
     producer = {stage.output: stage for stage in stages}
     unavailable: set[str] = set()  # outputs of blocked stages that are not on disk
     results: list[StageResult] = []
@@ -297,12 +318,10 @@ def _write_if_changed(stage: Stage, df: pd.DataFrame, output: Path) -> bool:
     if _same_as_existing(stage, df, output):
         return False
     output.parent.mkdir(parents=True, exist_ok=True)
-    tmp = output.with_name(f".{output.name}.tmp")
-    try:
+    with TemporaryDirectory(prefix=f".{output.name}.", dir=output.parent) as scratch:
+        tmp = Path(scratch) / output.name
         save_contract_table(df, stage.schema, tmp, validate=False)
         os.replace(tmp, output)
-    finally:
-        tmp.unlink(missing_ok=True)
     return True
 
 
@@ -340,12 +359,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=REPO_ROOT, help="repository root")
     parser.add_argument("--config", type=Path, help="default: <root>/config/default_config.yaml")
+    parser.add_argument(
+        "--stage", choices=("candidates",), help="run only this stage using processed inputs"
+    )
     parser.add_argument("--report-json", type=Path, help="also write the results as JSON")
     args = parser.parse_args(argv)
 
     config_path = args.config or args.root / DEFAULT_CONFIG
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    results = run_pipeline(args.root, config)
+    results = run_pipeline(args.root, config, stage_name=args.stage)
 
     print(format_report(results))
     if args.report_json:
