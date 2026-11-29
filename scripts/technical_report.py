@@ -160,7 +160,7 @@ def main() -> None:
         ]
     )
     results["Synthetic demand (gravity model)"] = (
-        markdown_table(demand, {"value": "{:,.1f}"}),
+        markdown_table(demand, {"value": "{:,.6g}"}),
         [st, pop, tm],
         "Demonstration only (appendix §1.1): trips are invented by the model, not observed.",
     )
@@ -187,7 +187,7 @@ def main() -> None:
             {"population": "{:,.0f}", "lane_connectivity": "{:,.0f}", "score": "{:.3f}"},
         ),
         [sc],
-        "Lane connectivity needs real edges, which do not exist yet.",
+        "Fixture until lane_aware candidates are generated on the real edges and lanes.",
     )
 
     es, co = sources["edge_scores"], sources["corridors"]

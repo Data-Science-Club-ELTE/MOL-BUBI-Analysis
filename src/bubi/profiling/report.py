@@ -21,23 +21,37 @@ APPENDIX_PATH = "docs/methodology_appendix.md"
 # Appendix sections copied verbatim into the report's limitations section.
 APPENDIX_SECTIONS = ("1.1", "3", "4", "5")
 
+# (item, table whose pipeline file marks it done, or None if files cannot show it)
 RERUN_CHECKLIST = [
-    "Build `data/processed/edges.parquet` with `bubi.network.build_street_network` and "
-    "attach `grade` from the DEM (appendix §4, row 4); without it routing is shortest-length.",
-    "Rerun `scripts/technical_report.py`: the edges row of the quality profile switches "
-    "from fixture to real, and the edge checks (duplicates, lengths, lane share per "
-    "direction) run on Budapest.",
-    "Rerun `scripts/lane_connectivity_pass_rate.py` on real edges and record whether "
-    "lane connectivity stays a continuous score.",
-    "Generate `lane_aware` station candidates on real lanes; the lane-aware table in "
-    "Results changes from fixture to real.",
-    "Route the real trip matrix (`routing.route_station_pairs`) and write `routes`; report "
-    "unroutable pairs and dropped trips (metric M12).",
-    "Score gaps and merge corridors on real routes (`corridors.scoring`); the edge-score, "
-    "corridor and scenario-comparison tables change from fixture to synthetic-on-real.",
-    "Implement metric M6 (newly served population per km of new corridor) before "
-    "comparing lane_aware with population_only (appendix §4, row 8).",
-    "Update appendix §1 and §4 and regenerate both reports.",
+    ("Build `data/processed/edges.parquet` from the frozen OSM extract.", "edges"),
+    ("Attach `grade` to edges from the DEM so routing is slope-aware (appendix §4, row 4).", None),
+    (
+        "Rerun `scripts/technical_report.py` so the edge checks (duplicates, lengths, lane share "
+        "per direction) run on Budapest.",
+        "edges",
+    ),
+    (
+        "Rerun `scripts/lane_connectivity_pass_rate.py` on real edges and record whether lane "
+        "connectivity stays a continuous score.",
+        None,
+    ),
+    ("Route the real trip matrix and write `data/processed/routes.parquet`.", "routes"),
+    (
+        "Generate `lane_aware` station candidates on real lanes and write "
+        "`data/processed/station_candidates.parquet`.",
+        "station_candidates",
+    ),
+    (
+        "Score gaps and merge corridors on real routes and write `edge_scores` and `corridors`; "
+        "the corridor tables in Results change from fixture to synthetic-on-real.",
+        "corridors",
+    ),
+    (
+        "Implement metric M6 (newly served population per km of new corridor) before comparing "
+        "lane_aware with population_only (appendix §4, row 8).",
+        None,
+    ),
+    ("Update appendix §1 and §4 and regenerate both reports.", None),
 ]
 
 
@@ -51,6 +65,23 @@ class Source:
 
     def label(self) -> str:
         return f"`{self.path}` ({self.kind})"
+
+
+def checklist_lines(data_sources: Iterable[Source]) -> list[str]:
+    """Rerun checklist; an item is ticked when its table comes from pipeline output."""
+    done_tables = {s.table for s in data_sources if s.kind != FIXTURE}
+    return [
+        f"- [{'x' if table is not None and table in done_tables else ' '}] {text}"
+        for text, table in RERUN_CHECKLIST
+    ]
+
+
+def data_status(data_sources: Iterable[Source]) -> str:
+    """Name the tables read from pipeline output and those read from test fixtures."""
+    sources = list(data_sources)
+    real = [f"`{s.table}`" for s in sources if s.kind != FIXTURE] or ["none"]
+    fixture = [f"`{s.table}`" for s in sources if s.kind == FIXTURE] or ["none"]
+    return f"From pipeline output: {', '.join(real)}. From test fixtures: {', '.join(fixture)}."
 
 
 def provenance(sources: Iterable[Source], note: Optional[str] = None) -> str:
@@ -198,8 +229,11 @@ def build_technical_report(
         "",
         provenance(data_sources, "File presence at generation time."),
         "",
-        "Real inputs: BKK Futár station snapshot (2026-10-18) and WorldPop 2026 constrained "
-        "population. No street network (`edges.parquet`) and no real trips exist yet. Data "
+        data_status(data_sources),
+        "",
+        "Real inputs: BKK Futár station snapshot, WorldPop 2026 constrained population and, "
+        "where listed above, the frozen OSM street network. No observed trip data exists; "
+        "trip counts and routes are synthetic (appendix §1.1). Data "
         "quality is reported in `docs/quality_report_final.md`.",
         "",
         "## 3. Method",
@@ -259,9 +293,9 @@ def build_technical_report(
         "(see `docs/ingestion_notes.md` §10 and `src/bubi/population/README.md`); missing "
         "tables fall back to `tests/fixtures/` and are labelled as fixtures.",
         "",
-        "### Rerun checklist once `edges.parquet` exists",
+        "### Rerun checklist (ticked: already done in the files used)",
         "",
     ]
-    lines += [f"- [ ] {item}" for item in RERUN_CHECKLIST]
+    lines += checklist_lines(data_sources)
     lines.append("")
     return "\n".join(lines)
