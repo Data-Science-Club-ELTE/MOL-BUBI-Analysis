@@ -202,8 +202,11 @@ def compute_metrics(
     per_scenario: dict[str, dict[str, Any]] = {}
     for scenario in SCENARIOS:
         expansion = scenario != "baseline"
-        new_mask = coverage[f"new_{scenario}"] if expansion else False
-        newly_served = float(coverage.loc[new_mask, "population"].sum()) if expansion else 0.0
+        if expansion:
+            new_mask = coverage[f"new_{scenario}"]
+        else:
+            new_mask = pd.Series(False, index=coverage.index)
+        newly_served = float(coverage.loc[new_mask, "population"].sum())
         served = float(coverage.loc[coverage["existing"] | new_mask, "population"].sum())
 
         edges = top_edges[scenario]
@@ -273,8 +276,8 @@ def _table(header: list[str], rows: list[list[str]]) -> list[str]:
     return lines + ["| " + " | ".join(row) + " |" for row in rows]
 
 
-def _num(value: float | None, digits: int = 2) -> str:
-    return "n/a" if value is None else f"{value:,.{digits}f}"
+def _num(value: float | None, digits: int = 2, missing: str = "n/a") -> str:
+    return missing if value is None else f"{value:,.{digits}f}"
 
 
 def format_report(result: dict[str, Any]) -> str:
@@ -351,10 +354,7 @@ def format_report(result: dict[str, Any]) -> str:
             [
                 "M10",
                 "Total synthetic trips in `trip_matrix` (trips)",
-                *[
-                    _num(sc[s]["trips_matrix"]) if sc[s]["trips_matrix"] is not None else blocked
-                    for s in SCENARIOS
-                ],
+                *[_num(sc[s]["trips_matrix"], missing=blocked) for s in SCENARIOS],
             ],
             [
                 "M11",
