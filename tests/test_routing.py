@@ -781,3 +781,114 @@ def test_corridor_matcher_seam_wires_into_convert_observed_routes(sample_edges, 
     assert report["converted_trips"] == 1
     assert report["unmatched_trace"] == 1
     assert matcher.drops["gap"] == 1
+
+
+# --- missing grade edges (#67) ----------------------------------------------------------------
+
+
+def test_build_graph_counts_nan_grades():
+    """build_graph stores the number of NaN-grade edges in the graph attribute."""
+    import geopandas as gpd
+    from shapely.geometry import LineString
+
+    edges = gpd.GeoDataFrame(
+        {
+            "edge_id": ["n1-n2-0", "n2-n3-0", "n3-n4-0"],
+            "osm_way_id": [1, 2, 3],
+            "length_m": [100.0, 100.0, 100.0],
+            "has_dedicated_lane": [False, False, False],
+            "grade": [float("nan"), 0.05, float("nan")],
+            "geometry": [
+                LineString([(19.05, 47.50), (19.06, 47.50)]),
+                LineString([(19.06, 47.50), (19.07, 47.50)]),
+                LineString([(19.07, 47.50), (19.08, 47.50)]),
+            ],
+        },
+        crs="EPSG:4326",
+    )
+    graph = build_graph(edges, alpha=3.0)
+
+    assert graph.graph.get("missing_grade_edges") == 2
+
+
+def test_nan_grade_edges_appear_in_routing_report():
+    """Edges with NaN grade are routed as flat; their count appears in the routing report."""
+    import geopandas as gpd
+    from shapely.geometry import LineString
+
+    edges = gpd.GeoDataFrame(
+        {
+            "edge_id": ["n1-n2-0", "n2-n3-0", "n3-n4-0"],
+            "osm_way_id": [1, 2, 3],
+            "length_m": [100.0, 100.0, 100.0],
+            "has_dedicated_lane": [False, False, False],
+            "grade": [float("nan"), 0.05, float("nan")],
+            "geometry": [
+                LineString([(19.05, 47.50), (19.06, 47.50)]),
+                LineString([(19.06, 47.50), (19.07, 47.50)]),
+                LineString([(19.07, 47.50), (19.08, 47.50)]),
+            ],
+        },
+        crs="EPSG:4326",
+    )
+    graph = build_graph(edges, alpha=3.0)
+    stations = _station_df("n1", "n4")
+    trips = _trips(("n1", "n4", 5.0))
+
+    df_routes, report = route_station_pairs(graph, trips, stations, alpha=3.0)
+
+    assert report["missing_grade_edges"] == 2
+    assert len(df_routes) == 1  # still routes successfully
+
+
+def test_zero_missing_grade_edges_when_all_grades_present():
+    """No missing grade edges reported when all edges have valid grades."""
+    graph = _weighted_graph()
+    stations = _station_df("A", "B")
+    trips = _trips(("A", "B", 1.0))
+
+    _, report = route_station_pairs(graph, trips, stations, alpha=3.0)
+
+    assert report["missing_grade_edges"] == 0
+
+
+def test_nan_grade_via_ensure_weights_counted_in_report():
+    """A manually constructed graph edge with NaN grade is counted via _ensure_weights."""
+    g = nx.MultiDiGraph()
+    g.add_edge("A", "B", key=0, length_m=100.0, grade=float("nan"))
+    # No "weight" attr — _ensure_weights will add it and count the NaN grade
+    stations = _station_df("A", "B")
+    trips = _trips(("A", "B", 1.0))
+
+    df, report = route_station_pairs(g, trips, stations, alpha=3.0)
+
+    assert report["missing_grade_edges"] == 1
+    assert df.iloc[0]["edges"] == "A-B-0"
+
+
+def test_nan_grade_logged_as_warning(caplog):
+    """A warning is emitted when at least one edge has a missing grade."""
+    import logging
+
+    import geopandas as gpd
+    from shapely.geometry import LineString
+
+    edges = gpd.GeoDataFrame(
+        {
+            "edge_id": ["n1-n2-0"],
+            "osm_way_id": [1],
+            "length_m": [100.0],
+            "has_dedicated_lane": [False],
+            "grade": [float("nan")],
+            "geometry": [LineString([(19.05, 47.50), (19.06, 47.50)])],
+        },
+        crs="EPSG:4326",
+    )
+    graph = build_graph(edges, alpha=3.0)
+    stations = _station_df("n1", "n2")
+    trips = _trips(("n1", "n2", 1.0))
+
+    with caplog.at_level(logging.WARNING, logger="bubi.routing.router"):
+        route_station_pairs(graph, trips, stations, alpha=3.0)
+
+    assert any("had no grade" in msg for msg in caplog.messages)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from typing import Any, Optional
 
 import geopandas as gpd
@@ -62,11 +63,15 @@ def build_graph(edges: gpd.GeoDataFrame, alpha: float = 3.0) -> nx.MultiDiGraph:
 
     If the edges table contains ``is_bridge`` or ``is_tunnel`` columns, grade is
     interpolated to zero for those edges before computing the weight.
+
+    Edges whose grade is NaN are treated as flat (grade=0) and counted in the
+    ``missing_grade_edges`` graph attribute so callers can surface the information.
     """
     graph = nx.MultiDiGraph()
     has_grade = "grade" in edges.columns
     has_bridge = "is_bridge" in edges.columns
     has_tunnel = "is_tunnel" in edges.columns
+    missing_grade_count = 0
     for _, row in edges.iterrows():
         edge_id = str(row["edge_id"])
         parts = edge_id.split("-")
@@ -76,11 +81,16 @@ def build_graph(edges: gpd.GeoDataFrame, alpha: float = 3.0) -> nx.MultiDiGraph:
         key = int(parts[2])
         length_m = float(row["length_m"])
         raw_grade = float(row.get("grade", 0.0)) if has_grade else 0.0
+        if has_grade and math.isnan(raw_grade):
+            # Grade is absent for this edge; treat as flat and record the gap.
+            missing_grade_count += 1
+            raw_grade = 0.0
         is_bridge = bool(row.get("is_bridge", False)) if has_bridge else False
         is_tunnel = bool(row.get("is_tunnel", False)) if has_tunnel else False
         grade = interpolate_bridge_grade(raw_grade, is_bridge, is_tunnel)
         weight = compute_edge_weight(length_m, grade, alpha)
         graph.add_edge(u, v, key=key, length_m=length_m, grade=grade, weight=weight)
+    graph.graph["missing_grade_edges"] = missing_grade_count
     return graph
 
 
@@ -267,6 +277,7 @@ def route_station_pairs(
         df_routes = _empty_routes()
 
     # --- build report dict --------------------------------------------------------
+    missing_grade_edges = graph.graph.get("missing_grade_edges", 0)
     routing_report = {
         "total_pairs": report.total_pairs,
         "routed_pairs": len(df_routes),
@@ -275,6 +286,7 @@ def route_station_pairs(
         "dropped_trips": report.dropped_trips,
         "pairs_computed": pairs_computed,
         "pairs_cached": pairs_cached,
+        "missing_grade_edges": missing_grade_edges,
     }
 
     logger.info(
@@ -292,6 +304,11 @@ def route_station_pairs(
             report.unroutable_pairs,
             report.dropped_trips,
             report.pairs.to_string(index=False),
+        )
+    if missing_grade_edges > 0:
+        logger.warning(
+            "%d graph edge(s) had no grade and were routed as flat.",
+            missing_grade_edges,
         )
 
     return df_routes, routing_report
@@ -312,12 +329,23 @@ def _empty_routes() -> pd.DataFrame:
 
 
 def _ensure_weights(graph: nx.MultiDiGraph, alpha: float) -> None:
-    """Add ``weight`` attribute to edges that lack one."""
+    """Add ``weight`` attribute to edges that lack one.
+
+    Edges with a NaN grade are treated as flat (grade=0) and counted in the
+    ``missing_grade_edges`` graph attribute, accumulating on top of any count
+    already set by :func:`build_graph`.
+    """
+    missing = 0
     for _u, _v, data in graph.edges(data=True):
         if "weight" not in data:
             length_m = float(data.get("length_m", 0.0))
-            grade = float(data.get("grade", 0.0))
-            data["weight"] = compute_edge_weight(length_m, grade, alpha)
+            raw_grade = float(data.get("grade", 0.0))
+            if math.isnan(raw_grade):
+                missing += 1
+                raw_grade = 0.0
+            data["weight"] = compute_edge_weight(length_m, raw_grade, alpha)
+    # Accumulate into graph attribute (may already be set by build_graph)
+    graph.graph["missing_grade_edges"] = graph.graph.get("missing_grade_edges", 0) + missing
 
 
 def _identity_snap(
