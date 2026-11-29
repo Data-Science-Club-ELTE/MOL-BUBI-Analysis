@@ -1,9 +1,24 @@
-"""Tests for the profiling quality checks (issue #17)."""
+"""Tests for the profiling quality checks (issue #17) and the traceability report (#56)."""
+
+import shutil
+from dataclasses import replace
 
 import pandas as pd
+import pandera.errors
 import pytest
 
 from bubi.profiling import build_quality_report, profile_dataset
+from bubi.profiling.profiler import (
+    MISMATCH,
+    NOT_CHECKED,
+    SYNTHETIC_LABEL,
+    TABLE_OWNERS,
+    TRACEABILITY_REQUIRED_TABLES,
+    TRACEABILITY_TABLES,
+    generate_traceability_report,
+    load_traceability_inputs,
+)
+from bubi.stations.selector import compute_lane_connectivity, select_proposed_stations
 
 
 def _status(profile, check_name):
@@ -139,3 +154,185 @@ def test_fixture_tables_pass(sample_stations, sample_population, sample_edges):
         (sample_edges, "edges"),
     ]:
         assert _failed(profile_dataset(df, name, validate_schema=True)) == set(), name
+
+
+# -------------------------------------------------------------- traceability
+@pytest.fixture
+def fixture_inputs(tmp_path, fixtures_dir):
+    # An empty processed directory forces the fallback to the committed fixtures.
+    return load_traceability_inputs(tmp_path / "processed", fixtures_dir)
+
+
+def _with_tables(inputs, **tables):
+    return replace(inputs, tables={**inputs.tables, **tables})
+
+
+def _consistent_candidates(inputs):
+    """Station candidates rebuilt with the stations module from the fixture inputs.
+
+    The committed station-candidate fixture holds hand-typed values, so a report without
+    mismatches needs a table produced by the team's own functions.
+    """
+    t = inputs.tables
+    stored = t["station_candidates"]
+    lane = compute_lane_connectivity(sorted(stored["cell_id"].unique()), t["edges"], t["stations"])
+    frames = []
+    for scenario in ("lane_aware", "population_only"):
+        pool = stored.loc[stored["scenario"] == scenario, ["cell_id"]].merge(
+            t["population"], on="cell_id"
+        )
+        pool["lane_connectivity"] = pool["cell_id"].map(lane)
+        frames.append(select_proposed_stations(pool, scenario))
+    return pd.concat(frames, ignore_index=True)
+
+
+def _gap_owners(report):
+    return {g["owner"] for g in report["gaps"]}
+
+
+def test_loader_falls_back_to_fixtures(fixture_inputs, fixtures_dir):
+    assert fixture_inputs.from_fixtures
+    assert fixture_inputs.source == fixtures_dir.as_posix()
+    assert fixture_inputs.missing_in_processed == TRACEABILITY_REQUIRED_TABLES
+    assert all(fixture_inputs.tables[name] is not None for name in TRACEABILITY_TABLES)
+    markdown = generate_traceability_report(fixture_inputs)["markdown"]
+    assert SYNTHETIC_LABEL in markdown.split("## Summary")[0]
+
+
+def test_loader_uses_processed_data_when_complete(tmp_path, fixtures_dir):
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    for name in TRACEABILITY_REQUIRED_TABLES:
+        shutil.copy(fixtures_dir / f"sample_{name}.parquet", processed / f"{name}.parquet")
+    inputs = load_traceability_inputs(processed, fixtures_dir)
+    assert not inputs.from_fixtures
+    assert inputs.source == processed.as_posix()
+    assert inputs.tables["routes"] is None  # optional tables are not taken from fixtures
+    report = generate_traceability_report(inputs)
+    assert SYNTHETIC_LABEL not in report["markdown"]
+    assert _gap_owners(report) == {"src/bubi/routing", "src/bubi/ingestion", "src/bubi/population"}
+
+
+def test_full_fixture_run_has_no_mismatches(fixture_inputs):
+    inputs = _with_tables(fixture_inputs, station_candidates=_consistent_candidates(fixture_inputs))
+    report = generate_traceability_report(inputs)
+
+    assert report["mismatches"] == []
+    assert report["gaps"] == []
+    assert len(report["corridors"]) == 5
+    assert len(report["stations"]) == 3  # lane_aware selects one cell, population_only two
+    rows = report["corridors"] + report["corridor_edges"] + report["stations"]
+    assert {row["status"] for row in rows} == {"match"}
+
+    # Worked fixture example of the design doc, section 15.1.
+    edge = next(r for r in report["corridor_edges"] if r["edge_id"] == "n2-n1-0")
+    assert edge["volume_recomputed"] == 115
+    assert edge["gap_length_m"] == 450
+    assert edge["continuity_factor_recomputed"] == pytest.approx(1.1875)
+    assert edge["score_recomputed"] == pytest.approx(61453.125)
+    assert {r["robustness_recomputed"] for r in report["corridors"]} == {"station_dependent"}
+
+
+def test_committed_station_fixture_mismatch_is_flagged(fixture_inputs):
+    report = generate_traceability_report(fixture_inputs)
+    mismatches = report["mismatches"]
+    assert {m["table"] for m in mismatches} == {"station_candidates"}
+    assert {m["owner"] for m in mismatches} == {"src/bubi/stations"}
+    assert {m["field"] for m in mismatches} == {"lane_connectivity", "score", "rank"}
+    assert "`src/bubi/stations`: 7 stored value(s) in `station_candidates`" in report["markdown"]
+
+
+def test_injected_mismatch_is_flagged(fixture_inputs):
+    edge_scores = fixture_inputs.tables["edge_scores"].copy()
+    edge_scores.loc[edge_scores["edge_id"] == "n1-n5-0", "volume"] = 999.0
+    corridors = fixture_inputs.tables["corridors"].copy()
+    corridors.loc[corridors["corridor_id"] == "corr_bl_02", "score"] = 1.0
+    inputs = _with_tables(
+        fixture_inputs,
+        edge_scores=edge_scores,
+        corridors=corridors,
+        station_candidates=_consistent_candidates(fixture_inputs),
+    )
+    report = generate_traceability_report(inputs)
+
+    flagged = {(m["table"], m["scenario"], m["item"], m["field"]) for m in report["mismatches"]}
+    assert ("corridors", "baseline", "corr_bl_02", "score") in flagged
+    assert ("edge_scores", "baseline", "n1-n5-0", "volume") in flagged
+    # The changed volume no longer explains the stored score, so the implied factor differs.
+    assert ("edge_scores", "baseline", "n1-n5-0", "continuity_factor") in flagged
+    assert "**MISMATCH**: score" in report["markdown"]
+
+
+@pytest.mark.parametrize("missing", TRACEABILITY_TABLES)
+def test_missing_table_is_a_gap_with_owner(fixture_inputs, missing):
+    inputs = _with_tables(fixture_inputs, **{missing: None})
+    report = generate_traceability_report(inputs)  # must not raise
+    gap = next(g for g in report["gaps"] if g["missing"] == f"`{missing}` table")
+    assert gap["owner"] == TABLE_OWNERS[missing]
+    assert f"`{TABLE_OWNERS[missing]}`" in report["markdown"].split("## Gaps")[1]
+
+
+def test_missing_routes_leaves_corridor_values_unchecked(fixture_inputs):
+    report = generate_traceability_report(_with_tables(fixture_inputs, routes=None))
+    assert {row["status"] for row in report["corridors"]} == {NOT_CHECKED}
+    assert all(row["volume_recomputed"] is None for row in report["corridor_edges"])
+    assert "n/a" in report["markdown"]
+
+
+def test_missing_stations_and_population_leave_station_values_unchecked(fixture_inputs):
+    no_stations = generate_traceability_report(_with_tables(fixture_inputs, stations=None))
+    lane_aware = [r for r in no_stations["stations"] if r["scenario"] == "lane_aware"]
+    assert all(r["lane_connectivity_recomputed"] is None for r in lane_aware)
+    assert all("lane_connectivity" in r["unchecked_fields"] for r in lane_aware)
+
+    no_population = generate_traceability_report(_with_tables(fixture_inputs, population=None))
+    assert all(r["population_recomputed"] is None for r in no_population["stations"])
+    assert all(r["score_recomputed"] is None for r in no_population["stations"])
+
+
+def test_fewer_than_three_scenarios_is_a_scenarios_gap(fixture_inputs):
+    t = fixture_inputs.tables
+    keep = {
+        name: t[name][t[name]["scenario"] != "population_only"]
+        for name in ("edge_scores", "corridors", "routes")
+    }
+    report = generate_traceability_report(_with_tables(fixture_inputs, **keep))
+    scenario_gaps = [g for g in report["gaps"] if g["owner"] == "src/bubi/scenarios"]
+    assert len(scenario_gaps) == 2  # stored and recomputed tables
+    assert all("population_only" in g["missing"] for g in scenario_gaps)
+    assert all(row["robustness_stored"] is None for row in report["corridors"])
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "bad_value"),
+    [
+        ("edge_scores", "score", -1.0),
+        ("corridors", "rank", 0),
+        ("station_candidates", "scenario", "baseline"),
+    ],
+)
+def test_malformed_input_raises_schema_error(fixture_inputs, table, column, bad_value):
+    df = fixture_inputs.tables[table].copy()
+    df.loc[df.index[0], column] = bad_value
+    with pytest.raises(pandera.errors.SchemaError):
+        generate_traceability_report(_with_tables(fixture_inputs, **{table: df}))
+
+
+def test_report_is_deterministic(fixture_inputs):
+    first = generate_traceability_report(fixture_inputs)["markdown"]
+    assert generate_traceability_report(fixture_inputs)["markdown"] == first
+    shuffled = {
+        name: df.sample(frac=1.0, random_state=7)
+        for name, df in fixture_inputs.tables.items()
+        if name != "edges"
+    }
+    assert generate_traceability_report(_with_tables(fixture_inputs, **shuffled))["markdown"] == (
+        first
+    )
+
+
+def test_mismatch_status_names_the_fields(fixture_inputs):
+    report = generate_traceability_report(fixture_inputs)
+    row = next(r for r in report["stations"] if r["cell_id"] == "891e037ae63ffff")
+    assert row["status"] == MISMATCH
+    assert row["mismatched_fields"] == ["lane_connectivity", "score", "rank"]

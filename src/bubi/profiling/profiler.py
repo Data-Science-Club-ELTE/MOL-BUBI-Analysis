@@ -463,7 +463,12 @@ def _compared_row(base: dict[str, Any], values: dict[str, tuple[Any, Any]]) -> d
             unchecked.append(name)
     row["mismatched_fields"] = mismatched
     row["unchecked_fields"] = unchecked
-    row["status"] = MISMATCH if mismatched else NOT_CHECKED if unchecked else MATCH
+    if mismatched:
+        row["status"] = MISMATCH
+    elif unchecked:
+        row["status"] = NOT_CHECKED
+    else:
+        row["status"] = MATCH
     return row
 
 
@@ -510,10 +515,10 @@ def _corridor_rows(
             return None
         return stored_edges.get(key, {}).get(name, np.nan)
 
-    def recomputed_value(table: dict, key: tuple, name: str) -> Any:
+    def recomputed_value(table: dict, key: tuple, name: str, default: Any = np.nan) -> Any:
         if recomputed is None:
             return None
-        return table.get(key, {}).get(name, np.nan)
+        return table.get(key, {}).get(name, default)
 
     top = corridors[corridors["rank"] <= top_k].sort_values(
         ["scenario", "rank", "corridor_id"], kind="mergesort"
@@ -537,7 +542,8 @@ def _corridor_rows(
                     {
                         "volume": (
                             volume_stored,
-                            None if recomputed is None else volumes.get(key, {}).get("volume", 0.0),
+                            # An edge no route uses has volume 0, not "no value".
+                            recomputed_value(volumes, key, "volume", default=0.0),
                         ),
                         "continuity_factor": (
                             _implied_continuity(score_stored, volume_stored, gap_length),
@@ -570,15 +576,24 @@ def _corridor_rows(
                     ),
                     "rank": (corridor["rank"], recomputed_value(corridors_re, match_key, "rank")),
                     "robustness": (
-                        None if labels_stored is None else labels_stored.get(edge_ids[0], np.nan),
-                        None
-                        if labels_recomputed is None
-                        else labels_recomputed.get(edge_ids[0], np.nan),
+                        _label_for(labels_stored, edge_ids[0]),
+                        _label_for(labels_recomputed, edge_ids[0]),
                     ),
                 },
             )
         )
     return corridor_rows, edge_rows
+
+
+def _label_for(labels: Optional[dict[str, str]], edge_id: str) -> Any:
+    """Robustness label of the corridor group holding ``edge_id``; None if no labels exist.
+
+    Every edge of a top-k corridor sits in the same comparison group, so its first edge
+    identifies the group.
+    """
+    if labels is None:
+        return None
+    return labels.get(edge_id, np.nan)
 
 
 def _implied_continuity(score: Any, volume: Any, gap_length: Any) -> Any:
@@ -759,6 +774,10 @@ def _md_table(header: list[str], rows: list[list[str]]) -> list[str]:
     ]
 
 
+def _row_count(df: Optional[pd.DataFrame]) -> str:
+    return "n/a" if df is None else f"{len(df):,}"
+
+
 def _pair(row: dict[str, Any], name: str) -> list[str]:
     return [_fmt(row[f"{name}_stored"]), _fmt(row[f"{name}_recomputed"])]
 
@@ -800,7 +819,7 @@ def _traceability_markdown(
         "every displayed recommendation must link to its input counts and scoring logic.",
         "Each value below is recomputed from the input tables with the team's scoring",
         "functions and shown next to its stored copy. A value is a mismatch when the two",
-        f"differ by more than a relative {_REL_TOLERANCE:g}. `n/a` means the value cannot be",
+        "differ beyond rounding (relative tolerance 1e-9). `n/a` means the value cannot be",
         "obtained (see Gaps); `—` means there is no value, for example an unselected",
         "candidate or lane connectivity in `population_only`, which does not use it.",
         "",
@@ -821,10 +840,10 @@ def _traceability_markdown(
                 [
                     f"`{name}`",
                     f"`{inputs.files[name]}`" if inputs.files.get(name) else "missing",
-                    _fmt(None if df is None else len(df)),
+                    _row_count(inputs.tables.get(name)),
                     f"`{TABLE_OWNERS[name]}`",
                 ]
-                for name, df in ((name, inputs.tables.get(name)) for name in TRACEABILITY_TABLES)
+                for name in TRACEABILITY_TABLES
             ],
         ),
         "## Required fields",
@@ -836,8 +855,7 @@ def _traceability_markdown(
         "## Top corridors",
         "",
         "Score is the sum of the corridor's edge scores (volume x gap length x continuity",
-        "factor). Robustness is `robust` when the corridor is in the top "
-        f"{top_k} of all three",
+        f"factor). Robustness is `robust` when the corridor is in the top {top_k} of all three",
         "scenarios and `station_dependent` otherwise. The volume and continuity factor of",
         "each edge are in the edge breakdown below.",
         "",

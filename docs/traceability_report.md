@@ -12,7 +12,7 @@ This report is the traceability check of `bubi-technical-design.md` section 9.2:
 every displayed recommendation must link to its input counts and scoring logic.
 Each value below is recomputed from the input tables with the team's scoring
 functions and shown next to its stored copy. A value is a mismatch when the two
-differ by more than a relative 1e-09. `n/a` means the value cannot be
+differ beyond rounding (relative tolerance 1e-9). `n/a` means the value cannot be
 obtained (see Gaps); `—` means there is no value, for example an unselected
 candidate or lane connectivity in `population_only`, which does not use it.
 
