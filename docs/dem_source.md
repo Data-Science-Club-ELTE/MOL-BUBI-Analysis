@@ -98,7 +98,7 @@ The atlas remains useful as an independent visual reference for the spot checks 
 - **CRS:** the tiles are in geographic WGS 84 (EPSG:4326). The graph is measured in EOV (EPSG:23700, the Hungarian national grid).
 - **Transform the nodes, not the raster.** Convert node coordinates to EPSG:4326 and sample the tiles in their own CRS. Reprojecting the raster to EOV would resample every height before it is read. This matches #31's criterion that sampling happens after reprojecting to the DEM CRS.
 - **Pixel registration:** the GeoTIFF header marks pixels as points (`RasterType = PixelIsPoint`), with the first pixel centred on the tile's whole-degree corner (for example 19.0°E, 48.0°N). Let the raster library read the georeferencing instead of computing pixel positions by hand, or nodes shift by half a pixel, about 15 m.
-- **Interpolation:** bilinear interpolation between the four surrounding pixels is the suggested default. Nearest-pixel sampling gives identical heights to nodes that share a pixel, which turns short edges flat. The final choice belongs to #31.
+- **Interpolation:** bilinear interpolation between the four surrounding pixels is the suggested default. Nearest-pixel sampling gives identical heights to nodes that share a pixel, which turns short edges flat. The build implements bilinear sampling on a 3x3-smoothed mosaic; section 8 records the measured result.
 - **Mosaic:** read both tiles as one mosaic (for example a VRT), so that nodes west of 19°E are not dropped.
 - **Vertical datum:** heights are relative to EGM2008. Grades use height differences, so the datum offset cancels within this DEM. Do not mix heights from another DEM, such as a Hungarian Baltic-datum product, into the same grade computation.
 
@@ -129,7 +129,7 @@ Coordinates were sampled at the nearest pixel from the checksummed tiles in §1.
 
 Two consequences follow for #31:
 
-- **Narrow streets.** In streets lined with buildings, a 30 m pixel can read roof height instead of street height, which can create false short climbs. The five spot checks in #31 should include at least one dense inner-city street, alongside the hill and river-bank points.
+- **Narrow streets.** In streets lined with buildings, a 30 m pixel can read roof height instead of street height, which can create false short climbs. The five spot checks in #31 should include at least one dense inner-city street, alongside the hill and river-bank points. The build averages the raster over a 3x3 window before sampling, and section 8 reports the flat-area grades that remain.
 - **Per-pixel error.** The auxiliary height error mask (`HEM`) gives an error estimate per pixel and can help explain outliers.
 
 ## 6. Handoff for #31
@@ -153,7 +153,7 @@ Two consequences follow for #31:
    https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N47_00_E019_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N47_00_E019_00_WBM.tif
    ```
 
-4. **Add a raster reader.** No project dependency reads rasters yet: `rasterio` is not in `pyproject.toml`. Adding a reader is part of #31.
+4. **Add a raster reader.** No project dependency read rasters when this note was written. `rasterio` has since been added by the population work (#23) and is in `pyproject.toml`, so #31 needs no new dependency.
 5. **Read the config key.** Read `network.elevation_dem_source`. If the module needs the file list or checksums from config, add them next to the key, following the pattern of the `stations` snapshot entry.
 
 ## 7. Unresolved
@@ -162,3 +162,108 @@ Two consequences follow for #31:
 - **Later releases.** The Copernicus Data Space lists releases up to 2024_1. The release notes for 2023_1 and 2024_1 concern Armenia, Azerbaijan, Moldova and Spain. Whether 2022_1 changed any Hungarian tile was not checked, and the newer releases need a Data Space account to download. **UNRESOLVED**
 - **SRTM datum and access.** The EGM96 datum and the Earthdata login requirement were not confirmed from primary pages. Neither affects the decision. **UNRESOLVED**
 - **DDM-5 datum and licence.** The Lechner product page states neither. This only matters if the project later switches to DDM-5. **UNRESOLVED**
+
+## 8. As built (issue #31)
+
+This section records what the build actually does and what it measured on the 2026-11-21 freeze. The
+code is `src/bubi/network/elevation.py`; the build runs it from `scripts/build_network.py`.
+
+### 8.1 Pipeline
+
+1. Read both tiles and both water masks as mosaics. Each file is checked against the SHA-256 in
+   `config/default_config.yaml` (`network.elevation_dem_tiles`, `network.elevation_water_mask_tiles`).
+2. Average the elevation mosaic over a 3x3 window (`elevation_smoothing_window: 3`). This removes part
+   of the building and tree signal before it becomes a short false grade. Setting the key to 1 disables
+   it.
+3. Sample every graph node bilinearly. The graph and the raster are both EPSG:4326, so no reprojection
+   is needed; the code transforms node coordinates into the raster CRS if that ever changes. Pixel
+   registration comes from the GeoTIFF transform, which is `AREA_OR_POINT=Point` with the origin half a
+   pixel outside the degree corner.
+4. Mark nodes on water. Bridge and tunnel interior nodes are interpolated from their land ends with a
+   weighted Laplacian; on a two-end span this is exactly linear interpolation by distance. Components
+   with no land boundary are listed: their water nodes are reported missing, and their other nodes
+   keep the sampled height.
+5. Compute `grade = (z[v] - z[u]) / length_m`. A height difference at or below 2.0 m (the stated
+   relative vertical error) becomes 0. Grades are capped at 0.25.
+
+### 8.2 Results
+
+| Count | Value |
+| --- | --- |
+| Graph nodes | 369,755 |
+| Nodes with a DEM-sampled final height | 367,991 |
+| Bridge-interpolated nodes | 824 |
+| Tunnel-interpolated nodes | 454 |
+| Missing nodes | 486: 482 on water without a structure, 4 in a structure with no land boundary |
+| Directed edges | 744,298 |
+| Edges zeroed by the 2.0 m band | 678,185 (91.1 percent) |
+| Edges clipped by the 0.25 cap | 3,167 (0.43 percent) |
+| Edges with a missing endpoint (grade 0) | 1,190 |
+
+Structure components, from the build report:
+
+| Class | Edges | Components | Interpolated | Already on land | No land boundary |
+| --- | --- | --- | --- | --- | --- |
+| Bridge | 2,526 | 688 | 181 | 485 | 22 |
+| Tunnel | 1,284 | 383 | 140 | 234 | 9 |
+
+The 482 water nodes without a structure sit on or next to the lower Danube quays and bank paths (Jane Haining
+rakpart, Id. Antall József rakpart, Belgrád rakpart, and similar). The 30 m water mask covers those
+shoreline pixels, so their sampled height would be the river surface, not the road. They are listed
+with `source = missing` and a reason; their incident edges carry `grade = 0` and are counted. Nothing
+was imputed.
+
+### 8.3 Noise on flat Pest
+
+The sample is edges east of 19.03 E, 30 to 150 m long, both endpoints between 100 and 112 m, excluding
+bridges and tunnels. These are 31,322 edges.
+
+| Measure | Raw height difference | After the 2.0 m band |
+| --- | --- | --- |
+| Median absolute grade | 1.01 percent | 0.00 percent (91.9 percent of edges are exactly zero) |
+| p90 absolute grade | 3.34 percent | 0.00 percent |
+| Median of the non-zero edges | not applicable | 4.01 percent |
+| p90 of the non-zero edges | not applicable | 7.43 percent |
+
+The gate in the plan (median below 1.5 percent, p90 below 3 percent after the band) passes after the
+band. Most of the work on short edges is done by the band, not the smoothing: on 100 to 150 m edges,
+where one height error matters least, the raw median is 0.60 percent and the raw p90 is 1.82 percent.
+On 30 to 60 m edges the raw p90 is 3.82 percent and 94.4 percent of edges end up flat. The remaining
+non-zero short edges are the ones where a 2 m difference over 60 m or less is a real 3 percent or
+steeper ramp.
+
+On Gellért Hill (4,080 edges in 19.03 to 19.06 E, 47.48 to 47.49 N), 88.6 percent of edges are inside
+the band, while the non-zero edges have a median of 11.3 percent and a p90 at the 25 percent cap. Real
+climbs survive.
+
+### 8.4 Spot checks
+
+The heights below were read on 27 November 2026. "DEM nearest" and "smoothed" are the raster values at
+the coordinate; "nearest node" is the closest graph node and its final height. Reference values are
+public figures, not survey data.
+
+| Location | Longitude, latitude | DEM nearest | Smoothed | Nearest node (distance) | Reference |
+| --- | --- | --- | --- | --- | --- |
+| János-hegy | 18.95944, 47.51806 | 529.4 m | 525.6 m | 525.6 m (5 m) | 527 to 528 m |
+| Gellért Hill, Citadella | 19.04556, 47.48722 | 234.5 m | 228.7 m | 224.8 m (20 m) | about 235 m |
+| Deák Ferenc tér | 19.05410, 47.49790 | 107.0 m | 106.7 m | 107.0 m (10 m) | 107.1 m |
+| Városliget | 19.07850, 47.51450 | 107.8 m | 109.6 m | 109.2 m (12 m) | about 107 m, under trees |
+| Danube surface | 19.04800, 47.49550 | 98.0 m | 98.4 m | missing (water node) | 97 to 98 m |
+| Margit híd, midspan | 19.04550, 47.51400 | 98.0 m | 98.0 m | 110.9 m (31 m), bridge-interpolated | deck above the river |
+| Király utca | 19.05850, 47.49750 | 117.7 m | 122.0 m | dense street, roofs in the pixels | street about 106 m |
+
+The hill's height is retained, with the expected price of the 3x3 mean: the János-hegy summit loses
+about 4 m and the Citadella point about 6 m. The bridge check is the important one for the
+interpolation: the raster reads the river at 98 m, and the interpolated deck node sits at 110.9 m.
+Narrow streets remain the known surface-model limit: nine roof pixels average to a roof, not a street,
+so Király utca stays about 10 to 16 m high. What matters for routing is the change along the street,
+and the flat-area table above is the measured version of that.
+
+### 8.5 Provenance
+
+Rebuilding the frozen network on this machine used OSMnx 2.2.0, while the previous metadata recorded
+2.1.1. The bike and walk graph counts are unchanged (369,755 / 744,298 and 465,555 / 1,036,206), but
+the two GraphML files were serialized again and their SHA-256 values changed. The new values are in
+`data/processed/network_metadata.json`; the graph files themselves remain out of git and need a
+refresh in the project Drive. The elevation step does not add attributes to the graph.
+

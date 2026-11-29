@@ -1,9 +1,12 @@
 """Tests for snapping stations to graph nodes and the unroutable-pair report."""
 
+import json
+
 import networkx as nx
 import pandas as pd
 import pytest
 
+import bubi.routing.router as router_module
 from bubi.routing.map_matching import CorridorMatcher, make_corridor_matcher
 from bubi.routing.report import NO_PATH, STATION_TOO_FAR, STATION_UNKNOWN, unroutable_report
 from bubi.routing.router import (
@@ -27,6 +30,11 @@ def _graph(edges) -> nx.MultiDiGraph:
         u, v, key = edge_id.split("-")
         graph.add_edge(u, v, key=int(key))
     return graph
+
+
+def _route_edges(*edge_ids: str) -> str:
+    """The JSON array the routes table stores in the edges cell."""
+    return json.dumps(list(edge_ids))
 
 
 def _trips(*rows: tuple[str, str, float]) -> pd.DataFrame:
@@ -212,7 +220,7 @@ def test_connected_pair_is_routed():
     assert row["end_station_id"] == "B"
     assert row["route_type"] == "synthetic"
     assert row["trip_count"] == 10.0
-    assert row["edges"] == "A-B-0"
+    assert row["edges"] == _route_edges("A-B-0")
 
 
 def test_unreachable_pair_is_reported():
@@ -256,7 +264,7 @@ def test_flat_versus_uphill_route_prefers_flat():
 
     assert len(df_routes) == 1
     # Should pick the flat detour A->B->C over the direct uphill A->C
-    assert df_routes.iloc[0]["edges"] == "A-B-0,B-C-0"
+    assert df_routes.iloc[0]["edges"] == _route_edges("A-B-0", "B-C-0")
 
 
 def test_reverse_direction_uses_negated_grade():
@@ -276,8 +284,8 @@ def test_reverse_direction_uses_negated_grade():
     ca_route = df_routes[df_routes["start_station_id"] == "C"].iloc[0]
 
     # Both take the direct edge (it's the only path with those directions)
-    assert ac_route["edges"] == "A-C-0"
-    assert ca_route["edges"] == "C-A-0"
+    assert ac_route["edges"] == _route_edges("A-C-0")
+    assert ca_route["edges"] == _route_edges("C-A-0")
 
 
 def test_route_cache_avoids_recomputation():
@@ -296,6 +304,38 @@ def test_route_cache_avoids_recomputation():
     _df2, report2 = route_station_pairs(graph, trips2, stations, route_cache=cache)
     assert report2["pairs_computed"] == 0
     assert report2["pairs_cached"] == 1
+
+
+def test_grouped_routing_matches_per_pair_on_a_tied_grid(monkeypatch):
+    """One source search and one search per pair return the same edges, ties included."""
+    side = 4
+    graph = nx.MultiDiGraph()
+    for row in range(side):
+        for col in range(side):
+            node = f"n{row}{col}"
+            if col + 1 < side:
+                east = f"n{row}{col + 1}"
+                graph.add_edge(node, east, key=0, length_m=100.0, grade=0.0)
+                graph.add_edge(east, node, key=0, length_m=100.0, grade=0.0)
+            if row + 1 < side:
+                south = f"n{row + 1}{col}"
+                graph.add_edge(node, south, key=0, length_m=100.0, grade=0.0)
+                graph.add_edge(south, node, key=0, length_m=100.0, grade=0.0)
+
+    stations = _station_df(*[f"n{row}{col}" for row in range(side) for col in range(side)])
+    trips = _trips(
+        *[("n00", station, 1.0) for station in stations["station_id"] if station != "n00"]
+    )
+
+    monkeypatch.setattr(router_module, "MIN_GROUPED_TARGETS", 1)
+    grouped, grouped_report = route_station_pairs(graph, trips, stations, alpha=3.0)
+
+    monkeypatch.setattr(router_module, "MIN_GROUPED_TARGETS", 10_000)
+    per_pair, per_pair_report = route_station_pairs(graph, trips, stations, alpha=3.0)
+
+    pd.testing.assert_frame_equal(grouped, per_pair)
+    assert grouped_report["pairs_computed"] == per_pair_report["pairs_computed"]
+    assert grouped_report["pairs_cached"] == per_pair_report["pairs_cached"]
 
 
 def test_identical_routes_merged_by_summing_trip_count():
@@ -340,7 +380,7 @@ def test_same_station_pair_produces_empty_edge_list():
     df_routes, report = route_station_pairs(graph, trips, stations, alpha=3.0)
 
     assert len(df_routes) == 1
-    assert df_routes.iloc[0]["edges"] == ""
+    assert df_routes.iloc[0]["edges"] == _route_edges()
     assert report["routed_pairs"] == 1
 
 
@@ -452,8 +492,8 @@ def test_bridge_grade_changes_route_choice():
     routes_false, _ = route_station_pairs(g_false, trips, stations, alpha=3.0)
     routes_interp, _ = route_station_pairs(g_interp, trips, stations, alpha=3.0)
 
-    assert routes_false.iloc[0]["edges"] == "A-B-0"
-    assert routes_interp.iloc[0]["edges"] == "A-B-0"
+    assert routes_false.iloc[0]["edges"] == _route_edges("A-B-0")
+    assert routes_interp.iloc[0]["edges"] == _route_edges("A-B-0")
 
     # The false-grade version penalises the bridge; the interpolated one does not.
     # Verify via weight: false = 100*(1+0.6)=160, interpolated = 100*(1+0)=100
@@ -488,9 +528,9 @@ def test_bridge_that_would_divert_route_without_interpolation():
     routes_yes, _ = route_station_pairs(g_interp, trips, stations, alpha=3.0)
 
     # Without interpolation: takes the flat detour
-    assert routes_no.iloc[0]["edges"] == "A-M-0,M-B-0"
+    assert routes_no.iloc[0]["edges"] == _route_edges("A-M-0", "M-B-0")
     # With interpolation: takes the direct bridge
-    assert routes_yes.iloc[0]["edges"] == "A-B-0"
+    assert routes_yes.iloc[0]["edges"] == _route_edges("A-B-0")
 
 
 def test_build_graph_applies_bridge_interpolation():
@@ -544,7 +584,7 @@ def test_parallel_edges_deterministic():
 
     for _ in range(5):
         df, _ = route_station_pairs(g, trips, stations, alpha=3.0)
-        assert df.iloc[0]["edges"] == "A-B-1"
+        assert df.iloc[0]["edges"] == _route_edges("A-B-1")
 
 
 def test_parallel_edges_same_weight_deterministic():
@@ -563,7 +603,7 @@ def test_parallel_edges_same_weight_deterministic():
 
     # Should always pick the same edge (key=0, the lower key)
     assert len(results) == 1
-    assert results == {"A-B-0"}
+    assert results == {_route_edges("A-B-0")}
 
 
 def test_same_input_twice_gives_same_route():
@@ -592,7 +632,7 @@ def test_single_station_produces_self_route():
     df_routes, report = route_station_pairs(g, trips, stations, alpha=3.0)
 
     assert len(df_routes) == 1
-    assert df_routes.iloc[0]["edges"] == ""
+    assert df_routes.iloc[0]["edges"] == _route_edges()
     assert report["routed_pairs"] == 1
     assert report["unroutable_pairs"] == 0
 

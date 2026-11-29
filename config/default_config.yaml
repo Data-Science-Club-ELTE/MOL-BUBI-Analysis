@@ -19,7 +19,23 @@ network:
   network_metadata_file: "data/processed/network_metadata.json"
   network_type: "bike"
   walking_network_type: "walk"
-  elevation_dem_source: "copernicus_glo30_2021"  # docs/decisions/dem_source.md
+  elevation_dem_source: "copernicus_glo30_2021"  # docs/dem_source.md
+  # Tiles from the AWS Open Data copy; SHA-256 pins the exact input.
+  elevation_dem_dir: "data/raw/dem/copernicus_glo30"
+  elevation_dem_tiles:
+    - file: "Copernicus_DSM_COG_10_N47_00_E018_00_DEM.tif"
+      sha256: "7b44e390c85883b602e7f31fb76b5b4daa706d7d250bc195ff5e0dc9c6073801"
+    - file: "Copernicus_DSM_COG_10_N47_00_E019_00_DEM.tif"
+      sha256: "721c200cbe71cb23e8b6769361bb53ef4674a4bb622b60c813c4c0ec277390d7"
+  elevation_water_mask_tiles:
+    - file: "Copernicus_DSM_COG_10_N47_00_E018_00_WBM.tif"
+      sha256: "8168042136b028a3f03641ec20477afe63dbe56711e708ce86109bfd60d4f012"
+    - file: "Copernicus_DSM_COG_10_N47_00_E019_00_WBM.tif"
+      sha256: "52ecb59b080ca75a3b13b03b226332624b77d28f75346f0b1b291cc82a1b975f"
+  elevation_deadband_m: 2.0
+  elevation_max_grade: 0.25
+  # 3x3 mean on the surface model before sampling; 1 disables it.
+  elevation_smoothing_window: 3
   uphill_penalty_alpha: 3.0
 
 demand:

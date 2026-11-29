@@ -28,13 +28,24 @@
 ### Output: `routes` table
 Parquet file saved to `data/processed/routes.parquet` (tested against `tests/fixtures/sample_routes.parquet`).
 
+Build it with the standalone command, not as a `run-pipeline` stage:
+
+```bash
+make routes          # or: .venv/bin/python scripts/build_routes.py
+```
+
+The baseline matrix has 126,380 station pairs. The router groups them by origin, so one Dijkstra
+serves every destination of a source. A 20-origin sample on the 2026-11-27 freeze projects the full
+build at roughly 15 minutes. `#77` measures the real cost. `run_pipeline.py` only validates the
+table and runs the stages that consume it.
+
 | Field | Type | Description |
 |---|---|---|
 | `scenario` | `str` | `"baseline"`, `"lane_aware"`, or `"population_only"` |
 | `start_station_id` | `str` | Origin station ID |
 | `end_station_id` | `str` | Destination station ID |
 | `route_type` | `str` | `"synthetic"` (or `"observed"` for real data) |
-| `edges` | `str` / `list` | Ordered list of `edge_id`s traversed |
+| `edges` | `str` | JSON array of `edge_id`s traversed, in order, for example `["u-v-0", "v-w-0"]`; observed routes may use a list |
 | `trip_count` | `float` | Number of trips on this route |
 
 ---

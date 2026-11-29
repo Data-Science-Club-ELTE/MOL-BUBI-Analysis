@@ -28,6 +28,8 @@ REQUIRED_WAY_TAGS = (
     "oneway:bicycle",
 )
 DESIGNATED_FOOTWAY_FILTER = '["highway"="footway"]["bicycle"="designated"]'
+# OSM tag values that mean "this way is not a bridge/tunnel". Everything else is.
+STRUCTURE_FALSE = frozenset({"", "0", "false", "no"})
 # Values OSMnx reverses the node order for, see OSMnx `_is_path_reversed`.
 REVERSED_ONEWAY_VALUES = {"-1", "reverse", "T"}
 SIDE_TAG_PAIRS = (
@@ -303,12 +305,19 @@ def extract_per_direction_edges(graph: nx.MultiDiGraph) -> gpd.GeoDataFrame:
         axis=1,
     )
 
+    # Keep the structure flags: elevations on a bridge or in a tunnel are not
+    # road heights, and the elevation step needs the distinction.
+    edges["is_bridge"] = _structure_flag(edges, "bridge")
+    edges["is_tunnel"] = _structure_flag(edges, "tunnel")
+
     # Keep only the requested fields.
     output_columns = [
         "edge_id",
         "osm_way_id",
         "length_m",
         "has_dedicated_lane",
+        "is_bridge",
+        "is_tunnel",
         "geometry",
     ]
 
@@ -319,6 +328,20 @@ def extract_per_direction_edges(graph: nx.MultiDiGraph) -> gpd.GeoDataFrame:
     )
 
     return result
+
+
+def _structure_flag(edges: gpd.GeoDataFrame, key: str) -> pd.Series:
+    """True where an OSM tag marks the way as a bridge or tunnel.
+
+    OSMnx parses `bridge=yes` as a string and may leave the column out entirely,
+    so a missing tag means False, not an error.
+    """
+    if key not in edges.columns:
+        return pd.Series(False, index=edges.index, dtype=bool)
+    values = edges[key]
+    normalized = values.astype(str).str.strip().str.lower()
+    normalized = normalized.mask(values.isna(), "")
+    return ~normalized.isin(STRUCTURE_FALSE)
 
 
 def _get_tag(edge: pd.Series, key: str) -> str:

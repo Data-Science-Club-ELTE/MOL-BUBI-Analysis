@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any, Optional
 
@@ -13,6 +14,11 @@ from bubi.routing.report import unroutable_report
 from bubi.routing.snapping import snap_stations
 
 logger = logging.getLogger(__name__)
+
+# One full-source Dijkstra costs about 50 single-pair searches on the frozen graph
+# (1.9 s versus 40 to 150 ms in the 2026-11-27 samples). Below this many targets
+# per source, the single-pair search is cheaper.
+MIN_GROUPED_TARGETS = 64
 
 
 def compute_edge_weight(
@@ -78,23 +84,12 @@ def build_graph(edges: gpd.GeoDataFrame, alpha: float = 3.0) -> nx.MultiDiGraph:
     return graph
 
 
-def _shortest_path_edges(
-    graph: nx.MultiDiGraph,
-    source_node: str,
-    target_node: str,
-) -> list[str] | None:
-    """Return the ordered list of edge_ids on the shortest weighted path, or None if unreachable.
+def _edge_ids_for_path(graph: nx.MultiDiGraph, node_path: list[str]) -> list[str]:
+    """Ordered edge_ids for a node path.
 
-    When parallel edges connect two nodes, the lightest one is chosen.  Ties are broken
+    When parallel edges connect two nodes, the lightest one is chosen. Ties are broken
     by key (lowest first) so the result is deterministic.
     """
-    if source_node == target_node:
-        return []
-    try:
-        node_path: list[str] = nx.shortest_path(graph, source_node, target_node, weight="weight")
-    except nx.NetworkXNoPath:
-        return None
-
     edge_ids: list[str] = []
     for a, b in zip(node_path[:-1], node_path[1:]):
         best_key: int | None = None
@@ -108,6 +103,44 @@ def _shortest_path_edges(
     return edge_ids
 
 
+def _path_from_predecessors(
+    predecessors: dict[str, list[str]],
+    source_node: str,
+    target_node: str,
+) -> list[str] | None:
+    """Rebuild one shortest path from a Dijkstra predecessor tree."""
+    if source_node == target_node:
+        return [source_node]
+    if target_node not in predecessors:
+        return None
+
+    path = [target_node]
+    node = target_node
+    while node != source_node:
+        parents = predecessors.get(node)
+        if not parents:
+            return None
+        node = parents[0]
+        path.append(node)
+    path.reverse()
+    return path
+
+
+def _shortest_path_edges(
+    graph: nx.MultiDiGraph,
+    source_node: str,
+    target_node: str,
+) -> list[str] | None:
+    """Return the ordered list of edge_ids on the shortest weighted path, or None if unreachable."""
+    if source_node == target_node:
+        return []
+    try:
+        node_path: list[str] = nx.shortest_path(graph, source_node, target_node, weight="weight")
+    except nx.NetworkXNoPath:
+        return None
+    return _edge_ids_for_path(graph, node_path)
+
+
 def route_station_pairs(
     graph: nx.MultiDiGraph,
     df_trips: pd.DataFrame,
@@ -117,6 +150,10 @@ def route_station_pairs(
     edges: Optional[gpd.GeoDataFrame] = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Compute slope-aware shortest paths for trip pairs and aggregate volume.
+
+    Pairs are grouped by source node. A source with at least ``MIN_GROUPED_TARGETS``
+    destinations gets one Dijkstra for all of them; smaller groups keep the
+    per-pair search, which is cheaper.
 
     Args:
         graph: NetworkX graph with length_m, grade, and weight edge attributes.
@@ -158,39 +195,62 @@ def route_station_pairs(
 
     # --- routing ------------------------------------------------------------------
     route_rows: list[dict[str, Any]] = []
-    pairs_computed = 0
-    pairs_cached = 0
+    initial_cache = set(route_cache)
 
+    # One Dijkstra from a source reaches every destination, so batch the pairs by
+    # origin. Sources with few targets keep the cheaper single-pair search.
+    pending: dict[str, set[str]] = {}
+    for _, row in df_trips.iterrows():
+        src = node_of.get(str(row["start_station_id"]))
+        dst = node_of.get(str(row["end_station_id"]))
+        if src is None or dst is None or (src, dst) in route_cache:
+            continue
+        pending.setdefault(src, set()).add(dst)
+
+    computed: set[tuple[str, str]] = set()
+    for source, targets in pending.items():
+        if len(targets) < MIN_GROUPED_TARGETS:
+            for target in sorted(targets):
+                edge_list = _shortest_path_edges(graph, source, target)
+                if edge_list is None:
+                    continue
+                route_cache[(source, target)] = edge_list
+                computed.add((source, target))
+            continue
+
+        predecessors, _ = nx.dijkstra_predecessor_and_distance(graph, source, weight="weight")
+        for target in sorted(targets):
+            node_path = _path_from_predecessors(predecessors, source, target)
+            if node_path is None:
+                continue
+            route_cache[(source, target)] = _edge_ids_for_path(graph, node_path)
+            computed.add((source, target))
+
+    pairs_computed = len(computed)
+    pairs_cached = 0
+    emitted: set[tuple[str, str]] = set()
     for _, row in df_trips.iterrows():
         start_sid = str(row["start_station_id"])
         end_sid = str(row["end_station_id"])
-        scenario = str(row["scenario"])
-        trip_count = float(row["trip_count"])
-
-        src = node_of.get(start_sid)
-        dst = node_of.get(end_sid)
-        if src is None or dst is None:
+        cache_key = (node_of.get(start_sid), node_of.get(end_sid))
+        if cache_key[0] is None or cache_key[1] is None:
+            continue
+        if cache_key not in route_cache:
             continue
 
-        cache_key = (src, dst)
-        if cache_key in route_cache:
-            edge_list = route_cache[cache_key]
+        edge_list = route_cache[cache_key]
+        if cache_key in initial_cache or cache_key in emitted:
             pairs_cached += 1
-        else:
-            edge_list = _shortest_path_edges(graph, src, dst)
-            if edge_list is None:
-                continue
-            route_cache[cache_key] = edge_list
-            pairs_computed += 1
+        emitted.add(cache_key)
 
         route_rows.append(
             {
-                "scenario": scenario,
+                "scenario": str(row["scenario"]),
                 "start_station_id": start_sid,
                 "end_station_id": end_sid,
                 "route_type": "synthetic",
-                "edges": ",".join(edge_list) if edge_list else "",
-                "trip_count": trip_count,
+                "edges": json.dumps(edge_list),
+                "trip_count": float(row["trip_count"]),
             }
         )
 
