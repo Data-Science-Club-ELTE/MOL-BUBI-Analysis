@@ -5,11 +5,12 @@ import pandas as pd
 from bubi.profiling.report import (
     FIXTURE,
     REAL,
-    RERUN_CHECKLIST,
     Source,
     appendix_sections,
     build_quality_report_final,
     build_technical_report,
+    checklist_lines,
+    data_status,
     markdown_table,
     provenance,
 )
@@ -92,7 +93,21 @@ def test_technical_report_structure_and_limitations():
     ]
     assert "Trips are invented." in report and "| 1 | Synthetic |" in report
     assert "*Source: `data/processed/stations.parquet` (real). Real-scale.*" in report
-    assert all(f"- [ ] {item}" in report for item in RERUN_CHECKLIST)
+    assert "- [ ] Build `data/processed/edges.parquet`" in report  # no edges given: open
+
+
+def test_checklist_ticks_items_whose_table_is_from_the_pipeline():
+    sources = [
+        Source("edges", "data/processed/edges.parquet", REAL),
+        Source("corridors", "tests/fixtures/sample_corridors.parquet", FIXTURE),
+    ]
+    lines = checklist_lines(sources)
+    assert lines[0].startswith("- [x] Build `data/processed/edges.parquet`")
+    assert lines[1].startswith("- [ ] Attach `grade`")  # cannot be read from file presence
+    assert any(line.startswith("- [ ] Score gaps") for line in lines)
+    assert data_status(sources) == (
+        "From pipeline output: `edges`. From test fixtures: `corridors`."
+    )
 
 
 def test_technical_report_flags_missing_appendix():
