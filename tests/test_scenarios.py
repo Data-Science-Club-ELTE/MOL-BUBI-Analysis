@@ -1,12 +1,17 @@
-"""Tests for the scenario comparison view and comparability check (Task #73)."""
+"""Tests for scenario runs, the comparison view, and parameter comparability."""
 
 from pathlib import Path
 
+import geopandas as gpd
+import h3
 import pandas as pd
 import pytest
 import yaml
+from shapely.geometry import LineString
 
-from bubi.scenarios import build_scenario_comparison_view
+import bubi.scenarios.runner as runner
+from bubi.contracts.io import validate_table
+from bubi.scenarios import build_scenario_comparison_view, run_all_scenarios
 from bubi.scenarios.runner import (
     SCENARIOS,
     ScenarioComparabilityError,
@@ -15,6 +20,102 @@ from bubi.scenarios.runner import (
 )
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "default_config.yaml"
+
+
+@pytest.fixture
+def scenario_inputs(sample_stations, sample_candidates, sample_population, sample_edges):
+    return {
+        "stations": sample_stations,
+        "station_candidates": sample_candidates,
+        "population": sample_population,
+        "edges": sample_edges,
+    }
+
+
+def test_scenario_runner_routes_proposed_stations_and_repeats_exactly(
+    scenario_inputs, monkeypatch, no_network
+):
+    config = yaml.safe_load(CONFIG_PATH.read_text())
+    config["station_scoring"]["candidate_n"] = 1
+    candidates = scenario_inputs["station_candidates"]
+    top = candidates.loc[candidates["rank"] == 1].set_index("scenario")["cell_id"]
+    unselected = candidates.iloc[[0]].assign(cell_id="891e037aa4bffff", rank=pd.NA)
+    scenario_inputs["station_candidates"] = pd.concat([candidates, unselected], ignore_index=True)
+
+    # The street snippet has no node within snapping distance of the two proposed cells.
+    # Add connected endpoints at their centres to test routes to and from new stations.
+    edges = scenario_inputs["edges"]
+    anchor = edges.geometry.iloc[0].coords[0]
+    connectors = []
+    for node, cell in enumerate(top, start=1):
+        lat, lon = h3.cell_to_latlng(cell)
+        point = (lon, lat)
+        for start, end, geometry in (
+            ("n1", f"new{node}", LineString([anchor, point])),
+            (f"new{node}", "n1", LineString([point, anchor])),
+        ):
+            connectors.append(
+                dict(
+                    edge_id=f"{start}-{end}-0",
+                    osm_way_id=2000 + node,
+                    length_m=500.0,
+                    has_dedicated_lane=False,
+                    geometry=geometry,
+                )
+            )
+    extra_edges = gpd.GeoDataFrame(connectors, crs=edges.crs)
+    scenario_inputs["edges"] = pd.concat([edges, extra_edges], ignore_index=True)
+
+    station_sets = {}
+    demand = runner.generate_synthetic_trips
+
+    def capture_stations(stations, population, *, scenario, **params):
+        station_sets[scenario] = validate_table(stations, "stations")
+        assert params == {
+            "k_scaling": config["demand"]["gravity_scaling_k"],
+            "beta_decay": config["demand"]["gravity_beta"],
+            "random_seed": config["project"]["random_seed"],
+            "walk_threshold_m": config["station_scoring"]["walk_coverage_threshold_m"],
+        }
+        return demand(stations, population, scenario=scenario, **params)
+
+    monkeypatch.setattr(runner, "generate_synthetic_trips", capture_stations)
+    first = run_all_scenarios(config, **scenario_inputs)
+    second = run_all_scenarios(config, **scenario_inputs)
+    assert set(first) == {"trip_matrix", "routes", "edge_scores", "corridors"}
+    for name, table in first.items():
+        validate_table(table, name)
+        assert set(table["scenario"]) == set(SCENARIOS)
+        pd.testing.assert_frame_equal(table, second[name], check_exact=True)
+
+    existing = scenario_inputs["stations"]
+    pd.testing.assert_frame_equal(station_sets["baseline"], existing)
+    for scenario, cell in top.items():
+        expanded = station_sets[scenario]
+        pd.testing.assert_frame_equal(expanded.iloc[:-1], existing)
+        proposed = expanded.iloc[-1]
+        assert proposed["station_id"] == f"new:{cell}"
+        assert (proposed["lat"], proposed["lon"]) == h3.cell_to_latlng(cell)
+        routes = first["routes"].loc[first["routes"]["scenario"] == scenario]
+        assert proposed["station_id"] in set(routes["start_station_id"])
+        assert proposed["station_id"] in set(routes["end_station_id"])
+
+
+@pytest.mark.parametrize(
+    "parameter", ["candidate_n", "min_spacing_m", "random_seed", "gravity_beta"]
+)
+def test_run_rejects_scenario_parameter_overrides(scenario_inputs, parameter):
+    config = yaml.safe_load(CONFIG_PATH.read_text())
+    config["scenarios"]["lane_aware"][parameter] = 1
+    with pytest.raises(ScenarioComparabilityError, match=parameter):
+        run_all_scenarios(config, **scenario_inputs)
+
+
+def test_run_rejects_ranked_candidates_with_incompatible_spacing(scenario_inputs):
+    config = yaml.safe_load(CONFIG_PATH.read_text())
+    config["station_scoring"]["min_spacing_m"] = 50_000.0
+    with pytest.raises(ValueError, match="violate the configured 50000 m minimum spacing"):
+        run_all_scenarios(config, **scenario_inputs)
 
 
 def _edge_scores(rows):
