@@ -1,4 +1,4 @@
-.PHONY: install test lint format fixtures population station-sensitivity dashboard measure-dashboard run-pipeline routes clean
+.PHONY: install test lint format fixtures population station-sensitivity dashboard measure-dashboard run-pipeline routes traceability-report clean
 
 VENV = .venv
 PYTHON = $(VENV)/bin/python
@@ -32,6 +32,9 @@ run-pipeline:
 
 routes:
 	$(PYTHON) scripts/build_routes.py $(ROUTES_ARGS)
+
+traceability-report:
+	$(PYTHON) scripts/generate_traceability_report.py
 
 dashboard:
 	$(PYTHON) -m streamlit run src/bubi/dashboard/app.py
