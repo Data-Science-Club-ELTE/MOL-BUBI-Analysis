@@ -63,7 +63,9 @@ class Stage:
     name: str
     inputs: tuple[str, ...]  # paths relative to the repository root
     output: str
-    schema: str  # contract table name in bubi.contracts.io.SCHEMA_REGISTRY
+    # Contract table name in bubi.contracts.io.SCHEMA_REGISTRY, or None while the stage's
+    # output has no declared contract yet; such a stage stays BLOCKED even if a file exists.
+    schema: str | None
     run: Runner | None = None
     blocked_by: str | None = None  # owning issue while the stage cannot run
     reason: str = "module not implemented yet"  # why it cannot run, shown with blocked_by
@@ -147,6 +149,8 @@ def build_stages(config: dict) -> list[Stage]:
     routes = f"{PROCESSED}/routes.parquet"
     volumes = f"{PROCESSED}/edge_volumes.parquet"
     scores = f"{PROCESSED}/edge_scores.parquet"
+    candidates = f"{PROCESSED}/station_candidates.parquet"
+    corridors = f"{PROCESSED}/corridors.parquet"
     # The network build needs osmium and the raw PBF, so it stays a separate script (#15).
     return [
         Stage(
@@ -167,7 +171,7 @@ def build_stages(config: dict) -> list[Stage]:
         Stage(
             "candidates",
             (stations, population, edges),
-            f"{PROCESSED}/station_candidates.parquet",
+            candidates,
             "station_candidates",
             blocked_by="#39",
         ),
@@ -193,9 +197,19 @@ def build_stages(config: dict) -> list[Stage]:
         Stage(
             "corridors",
             (edges, scores),
-            f"{PROCESSED}/corridors.parquet",
+            corridors,
             "corridors",
             run=_run_corridors,
+        ),
+        # Runs all three scenarios and builds the comparison tables. The runner (#61)
+        # decides the storage layout and output contracts; until then the stage is BLOCKED.
+        Stage(
+            "scenarios",
+            (candidates, routes, scores, corridors),
+            f"{PROCESSED}/scenario_comparison.parquet",
+            None,
+            blocked_by="#61",
+            reason="scenario runner not implemented yet",
         ),
     ]
 
@@ -280,7 +294,7 @@ def _blocked_label(stage: Stage, producer: dict[str, Stage], unavailable: set[st
 
 def _use_existing_output(stage: Stage, output: Path) -> StageResult:
     """Handle a stage the pipeline does not build itself."""
-    if not output.exists():
+    if not output.exists() or stage.schema is None:
         if stage.built_by:
             detail = f"not on disk; build it with {stage.built_by}"
         else:

@@ -110,8 +110,9 @@ The `stations` stage reads the frozen Futár snapshot named in `config/default_c
 | 7 | `volumes` | `edge_volumes.parquet` | routes |
 | 8 | `scores` | `edge_scores.parquet` | edges, edge_volumes |
 | 9 | `corridors` | `corridors.parquet` | edges, edge_scores |
+| 10 | `scenarios` | `scenario_comparison.parquet` (layout set by #61) | station_candidates, routes, edge_scores, corridors |
 
-The scenario stage that runs all three scenarios (`baseline`, `lane_aware`, `population_only`) is added after `corridors` once the scenario runner exists (#61, #57). Until then the `trips` stage builds the `baseline` scenario only.
+The `scenarios` stage runs all three scenarios (`baseline`, `lane_aware`, `population_only`). It reports `BLOCKED` on #61 until the scenario runner exists and declares its output tables. Until then the `trips` stage builds the `baseline` scenario only.
 
 A stage whose module is not implemented yet does not fail the run. It reports `BLOCKED` with the issue that owns it, and stages that need its output report `BLOCKED` with that issue too. If a valid output file is already on disk, the stage reports `EXISTING` and later stages use the file. The full list of statuses is in `docs/ingestion_notes.md` §10.4.
 

@@ -102,12 +102,13 @@ def test_stages_are_declared_in_dependency_order(config):
         "volumes",
         "scores",
         "corridors",
+        "scenarios",
     ]
     produced = set()
     for stage in stages:
         upstream = {path for path in stage.inputs if path.startswith(rp.PROCESSED)}
         assert upstream <= produced, f"{stage.name} reads a table produced later"
-        assert stage.schema in rp.SCHEMA_REGISTRY
+        assert stage.schema is None or stage.schema in rp.SCHEMA_REGISTRY
         produced.add(stage.output)
 
 
@@ -185,6 +186,22 @@ def test_blocked_stages_name_their_owning_issue(tmp_path, config):
     assert results["scores"].detail == f"upstream: {network}, volumes (via {routes})"
     assert results["corridors"].detail.startswith(f"upstream: {network}, scores (via ")
     assert not any(r.status == rp.FAILED for r in results.values())
+
+
+def test_scenario_stage_waits_on_the_runner(tmp_path, config):
+    _with_raw_inputs(tmp_path)
+    _place(tmp_path, "sample_edges.parquet", "edges")
+    _place(tmp_path, "sample_routes.parquet", "routes")
+    _place(tmp_path, "sample_corridors.parquet", "scenario_comparison")  # stray file
+
+    results = _by_stage(rp.run_pipeline(tmp_path, config))
+
+    assert results["corridors"].status == rp.DONE
+    scenarios = results["scenarios"]
+    assert scenarios.status == rp.BLOCKED
+    assert scenarios.detail == "scenario runner not implemented yet, owned by #61"
+    (single,) = rp.run_pipeline(tmp_path, config, only="scenarios")
+    assert single.status == rp.BLOCKED and "#61" in single.detail
 
 
 def test_existing_edges_name_the_network_script(tmp_path, config):
@@ -277,10 +294,10 @@ def test_single_stage_runs_only_that_stage(tmp_path, config):
 
 
 def test_single_stage_names_the_issue_it_waits_on(tmp_path, config):
-    _with_raw_snapshot(tmp_path / "full")
+    _with_raw_inputs(tmp_path / "full")
     full = _by_stage(rp.run_pipeline(tmp_path / "full", config))
 
-    for name in ("routes", "volumes", "scores", "corridors"):
+    for name in ("routes", "volumes", "scores", "corridors", "scenarios"):
         (single,) = rp.run_pipeline(tmp_path / "single", config, only=name)
         assert single.status == rp.BLOCKED
         assert single.detail == full[name].detail
