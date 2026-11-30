@@ -182,7 +182,7 @@ def test_offset_line_separates_directions():
 
 def test_route_volume_per_edge(sample_routes):
     volumes = route_volume_per_edge(sample_routes[sample_routes["scenario"] == "baseline"])
-    assert volumes["n1-n3-0"] == 210.0
+    assert volumes["n1-n3-0"] == pytest.approx(16.731460433616498)
 
 
 # ---------------------------------------------------------------- week 2: baseline map

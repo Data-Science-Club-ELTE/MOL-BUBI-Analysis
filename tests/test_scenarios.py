@@ -213,13 +213,13 @@ def test_missing_scenario_or_duplicates_fail_loudly():
         )
 
 
-def test_repo_fixtures_give_two_of_three_labels(sample_edge_scores, sample_corridors):
+def test_repo_fixtures_are_all_robust(sample_edge_scores, sample_corridors):
+    # Both expansion scenarios still propose the same cells (#104), so every top edge
+    # survives in all three scenarios.
     view = build_scenario_comparison_view(sample_edge_scores, sample_corridors)
-    assert (view["label"] == "robust").sum() == 0
+    assert set(view["label"]) == {"robust"}
     top = _row(view, "edge", "n1-n5-0")
-    assert top["scenarios_top_k"] == "baseline+population_only"
-    assert _row(view, "edge", "n1-n3-0")["scenarios_top_k"] == "baseline+lane_aware"
-    assert _row(view, "edge", "n2-n1-0")["scenarios_top_k"] == "baseline"
+    assert top["scenarios_top_k"] == "baseline+lane_aware+population_only"
 
 
 def _config_params():

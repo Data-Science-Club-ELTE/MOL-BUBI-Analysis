@@ -102,13 +102,14 @@ def test_station_too_far_from_the_graph_is_flagged_not_snapped(sample_stations, 
 
 def test_normal_pairs_are_all_routable(sample_stations, sample_edges, sample_trip_matrix):
     snapped = snap_stations(sample_stations, sample_edges)
+    trips = sample_trip_matrix[sample_trip_matrix["scenario"] == "baseline"]
 
-    report = unroutable_report(_graph(sample_edges), sample_trip_matrix, snapped)
+    report = unroutable_report(_graph(sample_edges), trips, snapped)
 
-    assert report.total_pairs == len(sample_trip_matrix)
+    assert report.total_pairs == len(trips)
     assert report.unroutable_pairs == 0
     assert report.dropped_trips == 0.0
-    assert report.total_trips == sample_trip_matrix["trip_count"].sum()
+    assert report.total_trips == trips["trip_count"].sum()
     assert report.pairs.empty
 
 
@@ -116,9 +117,10 @@ def test_pairs_with_a_station_too_far_from_the_graph_are_dropped(
     sample_stations, sample_edges, sample_trip_matrix
 ):
     stations = pd.concat([sample_stations, pd.DataFrame([FAR_STATION])], ignore_index=True)
+    baseline = sample_trip_matrix[sample_trip_matrix["scenario"] == "baseline"]
     trips = pd.concat(
         [
-            sample_trip_matrix,
+            baseline,
             _trips(("far_away", "futar_001", 40.0), ("futar_002", "far_away", 7.0)),
         ],
         ignore_index=True,
@@ -127,7 +129,7 @@ def test_pairs_with_a_station_too_far_from_the_graph_are_dropped(
 
     report = unroutable_report(_graph(sample_edges), trips, snapped)
 
-    assert report.total_pairs == len(sample_trip_matrix) + 2
+    assert report.total_pairs == len(baseline) + 2
     assert report.unroutable_pairs == 2
     assert report.dropped_trips == 47.0
     assert report.pairs["reason"].tolist() == [STATION_TOO_FAR, STATION_TOO_FAR]
@@ -389,9 +391,10 @@ def test_route_station_pairs_with_edges_geodataframe(
 ):
     """Full integration: build graph from edges GeoDataFrame, snap stations, route."""
     graph = build_graph(sample_edges, alpha=3.0)
+    trips = sample_trip_matrix[sample_trip_matrix["scenario"] == "baseline"]
 
     df_routes, report = route_station_pairs(
-        graph, sample_trip_matrix, sample_stations, alpha=3.0, edges=sample_edges
+        graph, trips, sample_stations, alpha=3.0, edges=sample_edges
     )
 
     assert report["unroutable_pairs"] == 0

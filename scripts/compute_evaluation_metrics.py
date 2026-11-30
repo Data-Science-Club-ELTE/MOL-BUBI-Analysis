@@ -25,7 +25,6 @@ import yaml
 from bubi.contracts.io import load_contract_table
 from bubi.dashboard.data import as_id_list
 from bubi.profiling.catchment import nearest_station_distance_m
-from bubi.routing.router import build_graph, route_station_pairs
 from bubi.scenarios.runner import (
     DEFAULT_TOP_K,
     SCENARIOS,
@@ -138,13 +137,22 @@ def jaccard(first: set[str], second: set[str]) -> float:
 
 
 def _routing_report(tables: dict[str, pd.DataFrame], scenario: str) -> dict[str, Any] | None:
-    """M12 for one scenario, or None when the trip matrix has no rows for it."""
+    """M12 for one scenario, read from the stored routes, or None without trips."""
     trips = tables["trip_matrix"][tables["trip_matrix"]["scenario"] == scenario]
     if trips.empty:
         return None
-    edges = tables["edges"]
-    _, report = route_station_pairs(build_graph(edges), trips, tables["stations"], edges=edges)
-    return report
+    routes = tables["routes"][tables["routes"]["scenario"] == scenario]
+    matrix_pairs = set(zip(trips["start_station_id"], trips["end_station_id"]))
+    route_pairs = set(zip(routes["start_station_id"], routes["end_station_id"]))
+    total_trips = float(trips["trip_count"].sum())
+    routed_trips = float(routes["trip_count"].sum())
+    return {
+        "total_pairs": len(matrix_pairs),
+        "routed_pairs": len(matrix_pairs & route_pairs),
+        "unroutable_pairs": len(matrix_pairs - route_pairs),
+        "total_trips": total_trips,
+        "dropped_trips": max(0.0, total_trips - routed_trips),
+    }
 
 
 def reselected_population_only(
@@ -358,8 +366,7 @@ def format_report(result: dict[str, Any]) -> str:
             ],
             [
                 "M11",
-                "Demand per newly served person, formula as specified (trips/person); "
-                "not meaningful on fixtures",
+                "Demand per newly served person, formula as specified (trips/person)",
                 *each(lambda m: _num(m["added_trips"] / m["newly_served"], 3)),
             ],
             [
@@ -386,8 +393,7 @@ def format_report(result: dict[str, Any]) -> str:
         header,
         [
             [
-                "Added synthetic trips vs baseline, `routes` formula (trips), M11; "
-                "not meaningful on fixtures",
+                "Added synthetic trips vs baseline, `routes` formula (trips), M11",
                 *pair("added_trips"),
             ],
             [
@@ -438,21 +444,7 @@ def format_report(result: dict[str, Any]) -> str:
     lines += ["", "#### Not computable on the fixture run", ""]
     lines += _table(
         ["ID", "Metric", "Reason"],
-        [
-            [
-                "M10",
-                f"Total synthetic trips for {', '.join(EXPANSION)}",
-                "The `trip_matrix` fixture has rows for `baseline` only; the scenario "
-                "runner (#61) that would produce the others is a stub.",
-            ],
-            [
-                "M12",
-                f"Unroutable pairs for {', '.join(EXPANSION)}",
-                "No trip matrix rows and no station rows for the proposed stations exist "
-                "until the scenario runner (#61) is implemented.",
-            ],
-        ]
-        + [[mid, name, reason] for mid, name, reason in DEFERRED],
+        [[mid, name, reason] for mid, name, reason in DEFERRED],
     )
     return "\n".join(lines) + "\n"
 

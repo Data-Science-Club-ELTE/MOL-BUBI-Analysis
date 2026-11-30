@@ -111,12 +111,9 @@ How to read the tables:
 - **M3 is shown twice, as decided for this report.** One row divides M1 by N = 10, the
   configured number of new stations, as the specification says. The other divides it by
   the 2 stations the fixture actually proposes.
-- **M11 is not meaningful on fixtures.** The formula subtracts baseline trips (625) from the
-  scenario's trips in `routes`. The `routes` fixture holds only the trips to the new
-  station for `lane_aware` (95) and `population_only` (140), not each scenario's full trip
-  set. So the formula gives a negative number. The side-note row reads those rows as
-  *added* trips instead. The D10 row shows what the gravity model predicts: added trips are
-  0.05 times the newly served population.
+- **M11 and D10 now agree.** Routes are generated from each scenario's trip matrix, so
+  the formula subtracts comparable totals: 192.25 - 137.75 = 54.50 trips, or 0.050 per
+  newly served person. The D10 row shows the independent 0.05 x M1 expectation.
 - **n/a (baseline)** marks metrics the specification leaves undefined for `baseline`,
   because nothing is newly served there.
 - **The cross-check table** shows what M1 would be if the stations module picked the
@@ -132,10 +129,10 @@ How to read the tables:
 | `population` rows | 8 |
 | `edges` rows | 8 |
 | `station_candidates` rows | 4 |
-| `routes` rows | 6 |
-| `edge_scores` rows | 5 |
-| `corridors` rows | 5 |
-| `trip_matrix` rows | 20 |
+| `routes` rows | 104 |
+| `edge_scores` rows | 15 |
+| `corridors` rows | 15 |
+| `trip_matrix` rows | 104 |
 | Total population in the fixture | 4,095 |
 | Walk coverage distance (m) | 350 |
 | N proposed stations (config) | 10 |
@@ -150,38 +147,38 @@ How to read the tables:
 | M2 | Share of fixture population within walk distance (%) | 67.3% | 93.9% | 93.9% |
 | M3 | Newly served per new station, M1 / N with N = 10 (persons) | n/a (baseline) | 109.0 | 109.0 |
 | M3 | Newly served per new station, M1 / stations actually proposed (persons) | n/a (baseline) | 545.0 (M1 / 2) | 545.0 (M1 / 2) |
-| M5 | Top-10 corridor length (km) | 2.12 | 0.72 | 0.95 |
-| M6 | Newly served population per km of top-k corridor (persons/km) | n/a (baseline) | 1,513.89 | 1,147.37 |
-| M7 | Route volume on top-k edges per km of top-k corridor (trips/km) | 238.21 | 131.94 | 147.37 |
-| M10 | Total synthetic trips in `trip_matrix` (trips) | 137.75 | not computable, see below | not computable, see below |
-| M11 | Demand per newly served person, formula as specified (trips/person); not meaningful on fixtures | n/a (baseline) | -0.486 | -0.445 |
-| M12 | Unroutable station pairs and dropped trips | 0 of 20 pairs; 0.00 of 137.75 trips dropped | not computable, see below | not computable, see below |
+| M5 | Top-10 corridor length (km) | 3.79 | 3.79 | 3.79 |
+| M6 | Newly served population per km of top-k corridor (persons/km) | n/a (baseline) | 287.60 | 287.60 |
+| M7 | Route volume on top-k edges per km of top-k corridor (trips/km) | 40.26 | 54.66 | 54.66 |
+| M10 | Total synthetic trips in `trip_matrix` (trips) | 137.75 | 192.25 | 192.25 |
+| M11 | Demand per newly served person, formula as specified (trips/person) | n/a (baseline) | 0.050 | 0.050 |
+| M12 | Unroutable station pairs and dropped trips | 0 of 20 pairs; 0.00 of 137.75 trips dropped | 0 of 42 pairs; 0.00 of 192.25 trips dropped | 0 of 42 pairs; 0.00 of 192.25 trips dropped |
 
 #### Absolute and per newly served person (design doc section 7.3)
 
 | Measure | lane_aware absolute | lane_aware per newly served person | population_only absolute | population_only per newly served person |
 |---|---|---|---|---|
-| Added synthetic trips vs baseline, `routes` formula (trips), M11; not meaningful on fixtures | -530.00 | -0.486 | -485.00 | -0.445 |
-| Side note: trips in the scenario's `routes` rows, read as added trips (trips) | 95.00 | 0.087 | 140.00 | 0.128 |
+| Added synthetic trips vs baseline, `routes` formula (trips), M11 | 54.50 | 0.050 | 54.50 | 0.050 |
+| Side note: trips in the scenario's `routes` rows, read as added trips (trips) | 192.25 | 0.176 | 192.25 | 0.176 |
 | D10 expectation: added trips = 0.05 x M1 (trips) | 54.50 | 0.050 | 54.50 | 0.050 |
-| Top-10 corridor length (m) | 720 | 0.661 | 950 | 0.872 |
-| Route volume on top-10 corridor edges (trips) | 95.00 | 0.087 | 140.00 | 0.128 |
+| Top-10 corridor length (m) | 3,790 | 3.477 | 3,790 | 3.477 |
+| Route volume on top-10 corridor edges (trips) | 207.18 | 0.190 | 207.18 | 0.190 |
 
 #### Top-10 overlap and robustness (M13, M14)
 
 | Comparison | Value (top-10 corridor edges) |
 |---|---|
-| Jaccard, baseline vs lane_aware | 0.33 |
-| Jaccard, baseline vs population_only | 0.33 |
-| Jaccard, lane_aware vs population_only | 0.00 |
-| Robust corridor share (in the top-k of all three) | 0.00 |
+| Jaccard, baseline vs lane_aware | 1.00 |
+| Jaccard, baseline vs population_only | 1.00 |
+| Jaccard, lane_aware vs population_only | 1.00 |
+| Robust corridor share (in the top-k of all three) | 1.00 |
 
 Labels from `build_scenario_comparison_view` (W5-2, issue #73):
 
 | Level | Label | Items |
 |---|---|---|
-| corridor | station_dependent | 3 |
-| edge | station_dependent | 3 |
+| corridor | robust | 5 |
+| edge | robust | 5 |
 
 #### Cross-check: population_only re-selected by the stations module
 
@@ -194,8 +191,6 @@ Labels from `build_scenario_comparison_view` (W5-2, issue #73):
 
 | ID | Metric | Reason |
 |---|---|---|
-| M10 | Total synthetic trips for lane_aware, population_only | The `trip_matrix` fixture has rows for `baseline` only; the scenario runner (#61) that would produce the others is a stub. |
-| M12 | Unroutable pairs for lane_aware, population_only | No trip matrix rows and no station rows for the proposed stations exist until the scenario runner (#61) is implemented. |
 | M4 | Network walking distance vs straight-line buffer | No walking network is built; straight-line distance (D15) is used instead. |
 | M8 | Gap share of trips | Deferred in the specification without an exact formula; computing it here would invent a definition. |
 | M9 | Corridor continuity index (city level) | Only the edge-level continuity factor is defined (design doc section 15); the city-level metric is deferred until processed edges and routed volumes exist. |
@@ -204,18 +199,19 @@ Labels from `build_scenario_comparison_view` (W5-2, issue #73):
 
 ### What the fixture results show
 
-- **M1 is the same in both expansion scenarios** because both propose the same two cells,
-  only in a different order. Any M1-based difference between `lane_aware` and
-  `population_only` on fixtures therefore comes from the corridors, not the stations.
-- **M6 favours `lane_aware`** (1,513.89 against 1,147.37 people per km). Its single top
-  corridor is shorter (720 m against 950 m). This is the comparison design doc section 7.3
-  asks for, but with one corridor per scenario it is a demonstration of the calculation,
-  not evidence.
-- **Every top-10 corridor and edge is `station_dependent`.** No edge is in the top 10 of
-  all three scenarios, so the robust share (M13) is 0.00. The two expansion scenarios share
-  no top edge (Jaccard 0.00), and each shares one of three edges with `baseline` (0.33).
-- **M12 routes every baseline pair.** All 20 baseline station pairs in the trip matrix can
-  be routed on the fixture network, so no trips are dropped.
+- **M11 now follows D10.** Added demand is 54.50 trips in each expansion scenario, or
+  0.050 trips per newly served person. That matches the 0.05 x M1 expectation exactly.
+- **M10 and M11 use the same scale.** The baseline has 137.75 trips; each expansion has
+  192.25. Routes now carry every trip pair, so M12 reports 0 dropped trips on 20 baseline
+  pairs and 42 expansion pairs.
+- **M1 is still identical across strategies**, because both expansion scenarios propose
+  the same two cells (known issue #104). M6 is therefore also identical at 287.60 people
+  per km.
+- **Every top-10 corridor is `robust`** and the robust share is 1.00. With the same
+  proposed cells in both expansion scenarios, the top edge set cannot differ; this is a
+  fixture limitation, not evidence that the strategies agree.
+- **M7 rises from 40.26 to 54.66 trips per km** in the expansion scenarios, matching their
+  larger route totals.
 
 ## 4. Evidence: dashboard screenshots
 
@@ -267,14 +263,10 @@ wait on #79 (section 7). This report gives their numbers in section 3.
 
 ![Scenario comparison: three maps and the comparison table](evidence/04_scenario_comparison.png)
 
-The dashboard numbers agree with section 3:
-
-- Corridor km without a lane: 2.12 km on `baseline` (screens 01, 02) and 0.72 km on
-  `lane_aware` (03a). These match M5.
-- Synthetic trips: 625, 95 and 140 (screen 04). These match the `routes` totals behind M11.
-- "Population in proposed cells", 1,090 on `lane_aware`: this is the population of the two
-  proposed cells themselves, not M1. It equals M1 on the fixtures only because no other
-  fixture cell is within 350 m of a proposed station.
+These screenshots were captured before the fixture rerun in #105 and #106. Their on-screen
+numbers are historical and do not match section 3, which is now generated from full
+scenario trip matrices and routes. Keep the screenshots as evidence of the screen layout
+and the D5 badge, not as a source of current metric values.
 
 ## 5. Numbers expected to move with real data
 
@@ -291,9 +283,9 @@ tables they would be combined with do not exist yet.
 | M2 share served | `baseline`: no. Expansions: as M1 | Coverage uses straight-line distance to stations, not the network. For scale: the technical report generator gives 24.6% for real stations and population at 350 m (section 6), against 67.3% on fixtures. |
 | M5 corridor length, M6 people per km, M7 volume per km | Yes | Corridors are gaps (edges without a dedicated lane) scored by route volume. Real lane tags and real routes change which edges are gaps, their volumes and their lengths. |
 | M10 total synthetic trips | No | The gravity model uses stations and population only. It moves from fixture to real scale when the real trip matrix is used, not because of edges. |
-| M11 demand per newly served person | Indirectly | It becomes meaningful only when each scenario has its full `routes` table (#61). Its size then follows D10 (about 0.05 trips per newly served person) and M1. |
+| M11 demand per newly served person | Indirectly | It now uses each scenario's full `routes` table. Its size follows D10 (0.05 trips per newly served person) and M1; real edges change the paths but not the row totals. |
 | M12 unroutable pairs and dropped trips | Yes | It depends directly on snapping stations to real graph nodes and on whether paths exist in the real network. On 8 fixture edges every pair connects. |
-| M13 robust share, M14 Jaccard overlap | Yes | Both compare top-10 corridors. With one or three corridors per scenario, the fixture result (all `station_dependent`) says nothing about Budapest. |
+| M13 robust share, M14 Jaccard overlap | Yes | Both compare top-10 corridors. The fixture result (all `robust`) follows from both expansion scenarios proposing the same cells, so it says nothing about Budapest. |
 | M4 walking distance | Becomes computable | It needs a walking network, which is not built yet. |
 
 ## 6. Cross-check against the technical report
@@ -301,7 +293,8 @@ tables they would be combined with do not exist yet.
 **Status: #74 is closed and `docs/technical_report.md` is merged via PR #100.** The
 cross-check below was run against the pre-merge branch `technical-report` (commit
 `bdc82c6`). It has not been rerun against the merged report; X1 and X2 remain to be
-checked against that version.
+checked against that version. It also predates the #105 and #106 fixture rerun, so its
+corridor and label rows describe the earlier fixture state, not section 3.
 
 For this cross-check, I exported that branch into a temporary folder outside this
 repository, ran its generator, and deleted the folder afterwards. It ran twice:
@@ -352,7 +345,9 @@ Only #79 remains open. #74 and #61 are closed.
 
 **Resolved dependencies.**
 - #74 closed on 29 November 2026 when PR #100 merged `docs/technical_report.md`. Rerun section 6 against the merged report.
-- #61 closed on 29 November 2026. Rerun M10, M11 and M12 for the expansion scenarios to confirm whether they are now computable.
+- #61 closed on 29 November 2026. M10, M11 and M12 are now computable for the expansion scenarios.
+- K3 and K4 are fixed by #105 and #106. Routes are generated from each scenario's trip
+  matrix, so totals match (137.75 baseline, 192.25 per expansion) and M11 is 0.050.
 
 ## 8. Known issues
 
@@ -360,8 +355,6 @@ Only #79 remains open. #74 and #61 are closed.
 |---|---|---|
 | K1 | **The station candidate fixture is typed by hand** (`scripts/generate_fixtures.py`) and does not match what the stations module selects. See PR #98 (traceability report). | `population_only` M1 is 1,090 with the fixture and 1,340 with the module (section 6, X1). The fixture scores (0.95, 0.52) also differ from the module's (1.000, 0.905). |
 | K2 | **Fixture problem 1: both expansion scenarios propose the same two cells**, only in a different order. | M1, M2 and M3 are identical for `lane_aware` and `population_only`, so the fixtures cannot show the station-level difference between the strategies. |
-| K3 | **Fixture problem 2: the `routes` fixture holds only new-station trips** for `lane_aware` (95) and `population_only` (140), against 625 for `baseline`. | M11 as specified is negative (-0.486 and -0.445 trips per person) and is marked not meaningful. Section 3 shows the side-note reading and the D10 expectation next to it. |
-| K4 | **`trip_matrix` and `routes` fixtures disagree.** The baseline trip matrix totals 137.75 trips; the baseline routes total 625 and cover only 4 of the 20 station pairs. | M10 (from `trip_matrix`) and the trips behind M11 (from `routes`) are on different scales. Real routes built from the real trip matrix will not have this gap. |
 | K5 | **Dashboard: the map does not draw when proposed stations are shown.** The proposed-station marker uses the `leaflet-dvf` 0.3.0 plugin, which fails with Leaflet 1.9.4 (loaded by folium 1.0.0) with "this._renderer._setPath is not a function". | On develop `c6930b3`, the `lane_aware` and `population_only` maps, both the main map and the comparison maps, stay empty whenever "Proposed stations" is on. Screens 03a, 03b and 04 were taken with it off. I observed this in headless Edge, and the error comes from the plugin itself. I have not checked it in other browsers. Reported for #79. |
 | K6 | **Makefile targets use `.venv/bin/python`**, a macOS and Linux path. | On Windows, `make` targets do not run as written. The Windows commands in section 1 call `.venv\Scripts\python.exe` directly. |
 

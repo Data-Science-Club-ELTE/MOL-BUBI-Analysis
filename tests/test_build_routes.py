@@ -29,6 +29,7 @@ def test_build_routes_on_fixtures():
     edges = load_contract_table("edges", FIXTURES / "sample_edges.parquet")
     stations = load_contract_table("stations", FIXTURES / "sample_stations.parquet")
     trips = load_contract_table("trip_matrix", FIXTURES / "sample_trip_matrix.parquet")
+    trips = trips[trips["scenario"] == "baseline"]
 
     routes, report = br.build_routes(edges, stations, trips, alpha=3.0)
 
