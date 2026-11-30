@@ -867,19 +867,6 @@ def render_metrics(data: DashboardData, scenario: str) -> None:
     )
 
 
-def render_detail_panel(map_state: dict | None) -> None:
-    st.markdown("#### Selected recommendation")
-    clicked = (map_state or {}).get("last_object_clicked_tooltip")
-    if clicked:
-        st.info(clicked)
-    else:
-        st.caption("Click a corridor or station on the map.")
-    st.caption(
-        "Week 4: full score breakdown here (volume × gap length × continuity, or "
-        "population × lane connectivity) and the robustness label."
-    )
-
-
 def render_scenario_comparison(data: DashboardData, settings: Settings) -> None:
     st.subheader("Scenario comparison")
     st.caption(
@@ -1351,11 +1338,11 @@ def main() -> None:
         _cached_route_layer(*cache_key, settings.scenario) if settings.show_routes else None
     )
     fmap, notes = build_map(data, settings, lane_geojson, route_layer)
-    map_state = st_folium(
+    st_folium(
         fmap,
         height=560,
         use_container_width=True,
-        returned_objects=["last_object_clicked_tooltip"],
+        returned_objects=[],
     )
     st.caption(
         f"{len(data.get('edges')):,} directed street edges · map prepared on the server in "
@@ -1364,7 +1351,6 @@ def main() -> None:
     st.caption(DATA_ATTRIBUTION)
     for note in fixture_notes(data) + notes:
         st.caption(f"⚠️ {note}")
-    render_detail_panel(map_state)
 
     render_scenario_comparison(data, settings)
     render_tables(data, settings.scenario, payloads, exports_dir)

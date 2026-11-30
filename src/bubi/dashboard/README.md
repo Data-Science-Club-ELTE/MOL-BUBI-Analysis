@@ -94,7 +94,7 @@ by lane status per direction.
 | Caching | The layer is built once per data version (`st.cache_resource`) and reused on every rerun. |
 
 Existing stations are also one GeoJSON layer instead of one marker each. Hovering a station still
-shows its name and ID, and clicking it fills the "Selected recommendation" panel.
+shows its name and ID. Clicking the map does not rerun the app.
 
 ### Legend
 
