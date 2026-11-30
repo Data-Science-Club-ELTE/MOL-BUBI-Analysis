@@ -1,7 +1,7 @@
 # Evaluation Report and Evidence Pack
 
 Issue: #75 · Owner: Aizirek Muradylova (BA / Data Analysis)
-Version: 1.0 (Week 5) · Date: 29 November 2026 · Status: fixture run; cross-check with the technical report blocked on #74
+Version: 1.0 (Week 5) · Date: 29 November 2026 · Status: fixture run; cross-check with the merged technical report pending
 
 This report computes every metric in `docs/evaluation_metrics.md` on the committed test
 fixtures, shows the dashboard screens the demo depends on, and lists what will change once
@@ -298,12 +298,12 @@ tables they would be combined with do not exist yet.
 
 ## 6. Cross-check against the technical report
 
-**Status: blocked on #74 (owner Gulzina Karimova).** The technical report
-`docs/technical_report.md` is not on develop and not committed anywhere. Only its generator
-exists, on branch `technical-report` (commit `bdc82c6`, no pull request):
-`scripts/technical_report.py` and `src/bubi/profiling/report.py`.
+**Status: #74 is closed and `docs/technical_report.md` is merged via PR #100.** The
+cross-check below was run against the pre-merge branch `technical-report` (commit
+`bdc82c6`). It has not been rerun against the merged report; X1 and X2 remain to be
+checked against that version.
 
-To cross-check now, I exported that branch into a temporary folder outside this
+For this cross-check, I exported that branch into a temporary folder outside this
 repository, ran its generator, and deleted the folder afterwards. It ran twice:
 
 - **Run A, fixtures only** (its `data/processed/` removed): directly comparable with section 3.
@@ -339,16 +339,20 @@ The technical report does not report M1, M3, M5, M6, M7, M11, M12 or the Jaccard
 and trips, so it is not comparable with this fixture-scale report. Its 24.6% `baseline`
 coverage is quoted only as a scale example in section 5.
 
-Issue #75 requires all disagreements to be resolved before merge. X1 and X2 stay open until
-#74 merges and its owner decides on X1.
+Issue #75 requires all disagreements to be resolved before merge. Rerun this cross-check
+against the merged report, then close X1 and X2 or record the decision behind them.
 
 ## 7. Blockers and dependencies
 
+Only #79 remains open. #74 and #61 are closed.
+
 | Issue | Owner | What it blocks here |
 |---|---|---|
-| #74 Technical report draft | Gulzina Karimova | The final cross-check (section 6). The report is not merged, and its generator is on branch `technical-report` without a pull request. |
 | #79 Dashboard scenario difference layers and comparison panel | Doga Musluoglu | Screenshots of M1, M6, M11, M13, the robust and station-dependent labels, and the difference toggle. PR #92 was closed without merging. |
-| #61 `run_all_scenarios` | Amina Tynybekova | M10 and M12 for `lane_aware` and `population_only`, and a meaningful M11 (full per-scenario routes). |
+
+**Resolved dependencies.**
+- #74 closed on 29 November 2026 when PR #100 merged `docs/technical_report.md`. Rerun section 6 against the merged report.
+- #61 closed on 29 November 2026. Rerun M10, M11 and M12 for the expansion scenarios to confirm whether they are now computable.
 
 ## 8. Known issues
 
