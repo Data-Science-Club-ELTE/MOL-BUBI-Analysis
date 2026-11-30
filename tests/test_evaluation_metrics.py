@@ -85,22 +85,24 @@ def test_unselected_candidates_are_not_proposed():
 def test_fixture_metrics(fixture_result):
     sc = fixture_result["scenarios"]
     assert sc["baseline"]["newly_served"] == 0.0
-    for scenario in em.EXPANSION:
-        # Both strategies propose the same two fixture cells (380 + 710 residents).
-        assert sc[scenario]["newly_served"] == 1090.0
-        assert sc[scenario]["n_proposed"] == 2
-        assert sc[scenario]["per_station_config"] == pytest.approx(109.0)
-        assert sc[scenario]["per_station_actual"] == pytest.approx(545.0)
+    expected = {
+        "lane_aware": {"newly": 380.0, "stations": 1, "added": 19.0},
+        "population_only": {"newly": 1340.0, "stations": 3, "added": 67.0},
+    }
+    for scenario, values in expected.items():
+        assert sc[scenario]["newly_served"] == values["newly"]
+        assert sc[scenario]["n_proposed"] == values["stations"]
+        assert sc[scenario]["per_station_config"] == pytest.approx(values["newly"] / 10)
+        assert sc[scenario]["per_station_actual"] == pytest.approx(
+            values["newly"] / values["stations"]
+        )
+        assert sc[scenario]["added_trips"] == pytest.approx(values["added"])
+        assert sc[scenario]["routing"]["unroutable_pairs"] == 0
     assert sc["baseline"]["corridor_m"] == pytest.approx(3790.0)
-    assert sc["lane_aware"]["per_km"] == pytest.approx(1090 / 3.79)
-    # Routes are generated from the scenario trip matrices, so M11 follows D10.
-    assert sc["lane_aware"]["added_trips"] == pytest.approx(192.25 - 137.75)
-    assert sc["baseline"]["routing"]["unroutable_pairs"] == 0
-    assert sc["lane_aware"]["routing"]["unroutable_pairs"] == 0
+    assert sc["lane_aware"]["per_km"] == pytest.approx(380 / 3.79)
     assert fixture_result["jaccard"][("lane_aware", "population_only")] == 1.0
     assert fixture_result["jaccard"][("baseline", "lane_aware")] == 1.0
     assert fixture_result["robust_share"] == 1.0
-    # The stations module picks a third cell that the hand-typed fixture lacks (PR #98).
     assert len(fixture_result["reselected"]["cells"]) == 3
     assert fixture_result["reselected"]["newly_served"] == 1340.0
 

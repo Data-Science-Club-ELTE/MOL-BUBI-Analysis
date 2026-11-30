@@ -6,7 +6,7 @@ Without `make`, run `.venv/bin/python scripts/generate_traceability_report.py`
 The file is generated; edit `generate_traceability_report` in
 `src/bubi/profiling/profiler.py` instead of this file.
 
-**Data source:** `tests/fixtures`, synthetic demo data (D5). The processed data has no `edge_scores`, `corridors`, `station_candidates`, so every table comes from the fixtures. Values here demonstrate the check; they are not results.
+**Data source:** `tests/fixtures`, synthetic demo data (D5). The processed data has no `station_candidates`, so every table comes from the fixtures. Values here demonstrate the check; they are not results.
 
 This report is the traceability check of `bubi-technical-design.md` section 9.2:
 every displayed recommendation must link to its input counts and scoring logic.
@@ -18,20 +18,20 @@ candidate or lane connectivity in `population_only`, which does not use it.
 
 ## Summary
 
-- Top corridors checked: 5 (rank 1 to 10 in each scenario), with 5 edges.
+- Top corridors checked: 15 (rank 1 to 10 in each scenario), with 15 edges.
 - Selected station candidates checked: 4 (N = 10, spacing 400 m).
-- Mismatches: 7.
+- Mismatches: 0.
 - Gaps: 0.
 
 ## Inputs
 
 | Table | File | Rows | Owner |
 |---|---|---|---|
-| `edge_scores` | `tests/fixtures/sample_edge_scores.parquet` | 5 | `src/bubi/corridors` |
-| `corridors` | `tests/fixtures/sample_corridors.parquet` | 5 | `src/bubi/corridors` |
+| `edge_scores` | `tests/fixtures/sample_edge_scores.parquet` | 15 | `src/bubi/corridors` |
+| `corridors` | `tests/fixtures/sample_corridors.parquet` | 15 | `src/bubi/corridors` |
 | `edges` | `tests/fixtures/sample_edges.parquet` | 8 | `src/bubi/network` |
-| `station_candidates` | `tests/fixtures/sample_station_candidates.parquet` | 4 | `src/bubi/stations` |
-| `routes` | `tests/fixtures/sample_routes.parquet` | 6 | `src/bubi/routing` |
+| `station_candidates` | `tests/fixtures/sample_station_candidates.parquet` | 6 | `src/bubi/stations` |
+| `routes` | `tests/fixtures/sample_routes.parquet` | 106 | `src/bubi/routing` |
 | `stations` | `tests/fixtures/sample_stations.parquet` | 5 | `src/bubi/ingestion` |
 | `population` | `tests/fixtures/sample_population.parquet` | 8 | `src/bubi/population` |
 
@@ -59,11 +59,21 @@ each edge are in the edge breakdown below.
 
 | Scenario | Corridor | Edges | Gap length (m) | Score stored | Score recomputed | Rank stored | Rank recomputed | Robustness stored | Robustness recomputed | Status | Edge checks |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| baseline | `corr_bl_01` | `n1-n5-0` | 950 | 171,000 | 171,000 | 1 | 1 | station_dependent | station_dependent | OK | OK |
-| baseline | `corr_bl_02` | `n1-n3-0` | 720 | 151,200 | 151,200 | 2 | 2 | station_dependent | station_dependent | OK | OK |
-| baseline | `corr_bl_03` | `n2-n1-0` | 450 | 61,453.125 | 61,453.125 | 3 | 3 | station_dependent | station_dependent | OK | OK |
-| lane_aware | `corr_la_01` | `n1-n3-0` | 720 | 68,400 | 68,400 | 1 | 1 | station_dependent | station_dependent | OK | OK |
-| population_only | `corr_po_01` | `n1-n5-0` | 950 | 133,000 | 133,000 | 1 | 1 | station_dependent | station_dependent | OK | OK |
+| baseline | `corr_bl_01` | `n1-n5-0` | 950 | 39,723.8981 | 39,723.8981 | 1 | 1 | robust | robust | OK | OK |
+| baseline | `corr_bl_02` | `n5-n1-0` | 950 | 37,996.772 | 37,996.772 | 2 | 2 | robust | robust | OK | OK |
+| baseline | `corr_bl_03` | `n2-n1-0` | 450 | 21,041.5043 | 21,041.5043 | 3 | 3 | robust | robust | OK | OK |
+| baseline | `corr_bl_04` | `n3-n1-0` | 720 | 14,681.8565 | 14,681.8565 | 4 | 4 | robust | robust | OK | OK |
+| baseline | `corr_bl_05` | `n1-n3-0` | 720 | 14,117.1697 | 14,117.1697 | 5 | 5 | robust | robust | OK | OK |
+| lane_aware | `corr_la_01` | `n1-n5-0` | 950 | 39,693.1956 | 39,693.1956 | 1 | 1 | robust | robust | OK | OK |
+| lane_aware | `corr_la_02` | `n5-n1-0` | 950 | 37,967.4044 | 37,967.4044 | 2 | 2 | robust | robust | OK | OK |
+| lane_aware | `corr_la_03` | `n2-n1-0` | 450 | 21,777.5486 | 21,777.5486 | 3 | 3 | robust | robust | OK | OK |
+| lane_aware | `corr_la_04` | `n3-n1-0` | 720 | 14,014.7083 | 14,014.7083 | 4 | 4 | robust | robust | OK | OK |
+| lane_aware | `corr_la_05` | `n1-n3-0` | 720 | 13,475.6811 | 13,475.6811 | 5 | 5 | robust | robust | OK | OK |
+| population_only | `corr_po_01` | `n5-n1-0` | 950 | 42,004.6377 | 42,004.6377 | 1 | 1 | robust | robust | OK | OK |
+| population_only | `corr_po_02` | `n1-n5-0` | 950 | 40,204.439 | 40,204.439 | 2 | 2 | robust | robust | OK | OK |
+| population_only | `corr_po_03` | `n3-n1-0` | 720 | 34,921.6258 | 34,921.6258 | 3 | 3 | robust | robust | OK | OK |
+| population_only | `corr_po_04` | `n1-n3-0` | 720 | 31,787.6337 | 31,787.6337 | 4 | 4 | robust | robust | OK | OK |
+| population_only | `corr_po_05` | `n2-n1-0` | 450 | 26,806.2013 | 26,806.2013 | 5 | 5 | robust | robust | OK | OK |
 
 ### Edge breakdown
 
@@ -73,11 +83,21 @@ copy; it is `edges.length_m` for an edge without a dedicated lane and 0 otherwis
 
 | Scenario | Corridor | Edge | Gap length (m) | Volume stored | Volume recomputed | Continuity stored | Continuity recomputed | Edge score stored | Edge score recomputed | Edge rank stored | Edge rank recomputed | Status |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| baseline | `corr_bl_01` | `n1-n5-0` | 950 | 180 | 180 | 1 | 1 | 171,000 | 171,000 | 1 | 1 | OK |
-| baseline | `corr_bl_02` | `n1-n3-0` | 720 | 210 | 210 | 1 | 1 | 151,200 | 151,200 | 2 | 2 | OK |
-| baseline | `corr_bl_03` | `n2-n1-0` | 450 | 115 | 115 | 1.1875 | 1.1875 | 61,453.125 | 61,453.125 | 3 | 3 | OK |
-| lane_aware | `corr_la_01` | `n1-n3-0` | 720 | 95 | 95 | 1 | 1 | 68,400 | 68,400 | 1 | 1 | OK |
-| population_only | `corr_po_01` | `n1-n5-0` | 950 | 140 | 140 | 1 | 1 | 133,000 | 133,000 | 1 | 1 | OK |
+| baseline | `corr_bl_01` | `n1-n5-0` | 950 | 38.7846 | 38.7846 | 1.0781 | 1.0781 | 39,723.8981 | 39,723.8981 | 1 | 1 | OK |
+| baseline | `corr_bl_02` | `n5-n1-0` | 950 | 38.7846 | 38.7846 | 1.0312 | 1.0312 | 37,996.772 | 37,996.772 | 2 | 2 | OK |
+| baseline | `corr_bl_03` | `n2-n1-0` | 450 | 41.5635 | 41.5635 | 1.125 | 1.125 | 21,041.5043 | 21,041.5043 | 3 | 3 | OK |
+| baseline | `corr_bl_04` | `n3-n1-0` | 720 | 16.7315 | 16.7315 | 1.2188 | 1.2188 | 14,681.8565 | 14,681.8565 | 4 | 4 | OK |
+| baseline | `corr_bl_05` | `n1-n3-0` | 720 | 16.7315 | 16.7315 | 1.1719 | 1.1719 | 14,117.1697 | 14,117.1697 | 5 | 5 | OK |
+| lane_aware | `corr_la_01` | `n1-n5-0` | 950 | 38.7546 | 38.7546 | 1.0781 | 1.0781 | 39,693.1956 | 39,693.1956 | 1 | 1 | OK |
+| lane_aware | `corr_la_02` | `n5-n1-0` | 950 | 38.7546 | 38.7546 | 1.0312 | 1.0312 | 37,967.4044 | 37,967.4044 | 2 | 2 | OK |
+| lane_aware | `corr_la_03` | `n2-n1-0` | 450 | 43.0174 | 43.0174 | 1.125 | 1.125 | 21,777.5486 | 21,777.5486 | 3 | 3 | OK |
+| lane_aware | `corr_la_04` | `n3-n1-0` | 720 | 15.9712 | 15.9712 | 1.2188 | 1.2188 | 14,014.7083 | 14,014.7083 | 4 | 4 | OK |
+| lane_aware | `corr_la_05` | `n1-n3-0` | 720 | 15.9712 | 15.9712 | 1.1719 | 1.1719 | 13,475.6811 | 13,475.6811 | 5 | 5 | OK |
+| population_only | `corr_po_01` | `n5-n1-0` | 950 | 40.4255 | 40.4255 | 1.0938 | 1.0938 | 42,004.6377 | 42,004.6377 | 1 | 1 | OK |
+| population_only | `corr_po_02` | `n1-n5-0` | 950 | 40.4255 | 40.4255 | 1.0469 | 1.0469 | 40,204.439 | 40,204.439 | 2 | 2 | OK |
+| population_only | `corr_po_03` | `n3-n1-0` | 720 | 39.7967 | 39.7967 | 1.2188 | 1.2188 | 34,921.6258 | 34,921.6258 | 3 | 3 | OK |
+| population_only | `corr_po_04` | `n1-n3-0` | 720 | 39.7967 | 39.7967 | 1.1094 | 1.1094 | 31,787.6337 | 31,787.6337 | 4 | 4 | OK |
+| population_only | `corr_po_05` | `n2-n1-0` | 450 | 51.5194 | 51.5194 | 1.1562 | 1.1562 | 26,806.2013 | 26,806.2013 | 5 | 5 | OK |
 
 ## Selected station candidates
 
@@ -87,26 +107,18 @@ Score and rank are recomputed over the stored candidate pool of the scenario.
 
 | Scenario | Cell | Population stored | Population recomputed | Lane connectivity stored | Lane connectivity recomputed | Score stored | Score recomputed | Rank stored | Rank recomputed | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
-| lane_aware | `891e037aa0bffff` | 380 | 380 | 0.85 | 728.7259 | 0.81 | 0.905 | 1 | 1 | **MISMATCH**: lane connectivity, score |
-| lane_aware | `891e037ae63ffff` | 710 | 710 | 0.4 | 0 | 0.55 | 0 | 2 | — | **MISMATCH**: lane connectivity, score, rank |
-| population_only | `891e037ae63ffff` | 710 | 710 | — | — | 0.95 | 1 | 1 | 1 | **MISMATCH**: score |
-| population_only | `891e037aa0bffff` | 380 | 380 | — | — | 0.52 | 0.905 | 2 | 2 | **MISMATCH**: score |
+| lane_aware | `891e037aa0bffff` | 380 | 380 | 728.7259 | 728.7259 | 0.905 | 0.905 | 1 | 1 | OK |
+| population_only | `891e037ae63ffff` | 710 | 710 | — | — | 1 | 1 | 1 | 1 | OK |
+| population_only | `891e037aa0bffff` | 380 | 380 | — | — | 0.905 | 0.905 | 2 | 2 | OK |
+| population_only | `891e037aa4bffff` | 250 | 250 | — | — | 0.8414 | 0.8414 | 3 | 3 | OK |
 
 ## Mismatches
 
-| Table | Scenario | Item | Field | Stored | Recomputed | Owner |
-|---|---|---|---|---|---|---|
-| `station_candidates` | lane_aware | `891e037aa0bffff` | lane connectivity | 0.85 | 728.7259 | `src/bubi/stations` |
-| `station_candidates` | lane_aware | `891e037aa0bffff` | score | 0.81 | 0.905 | `src/bubi/stations` |
-| `station_candidates` | lane_aware | `891e037ae63ffff` | lane connectivity | 0.4 | 0 | `src/bubi/stations` |
-| `station_candidates` | lane_aware | `891e037ae63ffff` | score | 0.55 | 0 | `src/bubi/stations` |
-| `station_candidates` | lane_aware | `891e037ae63ffff` | rank | 2 | — | `src/bubi/stations` |
-| `station_candidates` | population_only | `891e037ae63ffff` | score | 0.95 | 1 | `src/bubi/stations` |
-| `station_candidates` | population_only | `891e037aa0bffff` | score | 0.52 | 0.905 | `src/bubi/stations` |
+None.
 
 ## Actions for owners
 
-- `src/bubi/stations`: 7 stored value(s) in `station_candidates` (`tests/fixtures/sample_station_candidates.parquet`) differ from the value recomputed by the team's functions (lane connectivity, rank, score). Rebuild the table with those functions, or correct its inputs, then regenerate this report.
+None.
 
 ## Gaps
 

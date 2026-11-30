@@ -131,12 +131,14 @@ def test_proposed_stations_skip_unranked_candidates(fixtures_dir: Path):
     data = load_dashboard_data(fixtures_dir)
     candidates = data.tables["station_candidates"].copy()
     candidates["rank"] = candidates["rank"].astype("Int64")
-    candidates.loc[candidates.index[0], "rank"] = pd.NA
+    scenario = "population_only"
+    scenario_rows = for_scenario(candidates, scenario)
+    selected_count = int(scenario_rows["rank"].notna().sum())
+    candidates.loc[scenario_rows.index[0], "rank"] = pd.NA
     data.tables["station_candidates"] = candidates
 
-    scenario = candidates.iloc[0]["scenario"]
     proposed = proposed_stations(data, scenario)
-    assert len(proposed) == len(for_scenario(candidates, scenario)) - 1
+    assert len(proposed) == selected_count - 1
     assert proposed["rank"].notna().all()
 
 
@@ -779,7 +781,7 @@ def test_station_candidates_exports_open_as_plain_csv_and_geojson(fixtures_dir: 
         synthetic_label="Synthetic demo data (D5): not observed cycling",
     )
     csv_df = pd.read_csv(io.BytesIO(csv_bytes))
-    assert len(csv_df) == 2
+    assert len(csv_df) == 3
     assert (csv_df["demo_notice"] == "Synthetic demo data (D5) · sample fixtures").all()
     assert "Synthetic" in csv_df.loc[0, "synthetic_label"]
 
@@ -791,7 +793,7 @@ def test_station_candidates_exports_open_as_plain_csv_and_geojson(fixtures_dir: 
     )
     parsed = json.loads(gj_bytes.decode("utf-8"))
     assert parsed["type"] == "FeatureCollection"
-    assert len(parsed["features"]) == 2
+    assert len(parsed["features"]) == 3
     ranks = [f["properties"]["rank"] for f in parsed["features"]]
     assert 1 in ranks and None in ranks
     for feature in parsed["features"]:
@@ -800,7 +802,7 @@ def test_station_candidates_exports_open_as_plain_csv_and_geojson(fixtures_dir: 
         assert "Synthetic" in feature["properties"]["synthetic_label"]
 
     gdf = gpd.read_file(io.BytesIO(gj_bytes))
-    assert len(gdf) == 2
+    assert len(gdf) == 3
 
 
 def test_export_builders_enforce_contract_schemas(sample_edges):
