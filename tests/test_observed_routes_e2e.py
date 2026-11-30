@@ -121,7 +121,7 @@ def test_observed_routes_pass_through_volume_step_unchanged():
         "edges": 3,
         "volume": 4.0,
     }
-    assert totals.loc[("baseline", "synthetic"), "trips"] == 625.0
+    assert totals.loc[("baseline", "synthetic"), "trips"] == 137.75
     assert ("lane_aware", "observed") not in totals.index
 
 

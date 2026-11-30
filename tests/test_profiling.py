@@ -219,18 +219,18 @@ def test_full_fixture_run_has_no_mismatches(fixture_inputs):
 
     assert report["mismatches"] == []
     assert report["gaps"] == []
-    assert len(report["corridors"]) == 5
+    assert len(report["corridors"]) == 15
     assert len(report["stations"]) == 3  # lane_aware selects one cell, population_only two
     rows = report["corridors"] + report["corridor_edges"] + report["stations"]
     assert {row["status"] for row in rows} == {"match"}
 
     # Worked fixture example of the design doc, section 15.1.
     edge = next(r for r in report["corridor_edges"] if r["edge_id"] == "n2-n1-0")
-    assert edge["volume_recomputed"] == 115
+    assert edge["volume_recomputed"] == pytest.approx(41.56346531644629)
     assert edge["gap_length_m"] == 450
-    assert edge["continuity_factor_recomputed"] == pytest.approx(1.1875)
-    assert edge["score_recomputed"] == pytest.approx(61453.125)
-    assert {r["robustness_recomputed"] for r in report["corridors"]} == {"station_dependent"}
+    assert edge["continuity_factor_recomputed"] == pytest.approx(1.125)
+    assert edge["score_recomputed"] == pytest.approx(21041.504316450937)
+    assert {r["robustness_recomputed"] for r in report["corridors"]} == {"robust"}
 
 
 def test_committed_station_fixture_mismatch_is_flagged(fixture_inputs):

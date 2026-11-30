@@ -8,6 +8,7 @@ waiting for real BKK API keys, OSMnx downloads, or WorldPop rasters.
 from pathlib import Path
 
 import geopandas as gpd
+import h3
 import pandas as pd
 from shapely.geometry import LineString
 
@@ -18,6 +19,73 @@ from bubi.corridors import (
     merge_edges_into_corridors,
 )
 from bubi.demand.gravity import generate_synthetic_trips
+from bubi.routing import build_graph, route_station_pairs
+
+SCENARIOS = ("baseline", "lane_aware", "population_only")
+
+# Proposed stations can sit more than 1 km from a node in this small fixture graph.
+# Real routing uses the 200 m default; the fixture routes them to the nearest node.
+FIXTURE_SNAP_DISTANCE_M = 2000.0
+
+
+def _scenario_stations(
+    stations: pd.DataFrame, candidates: pd.DataFrame, scenario: str
+) -> pd.DataFrame:
+    """Existing stations plus the selected proposed stations of one scenario."""
+    if scenario == "baseline":
+        return stations.copy()
+
+    chosen = candidates[(candidates["scenario"] == scenario) & candidates["rank"].notna()]
+    chosen = chosen.sort_values("rank")
+    proposed = []
+    for cell_id in chosen["cell_id"]:
+        lat, lon = h3.cell_to_latlng(cell_id)
+        proposed.append(
+            {
+                "station_id": f"new:{cell_id}",
+                "name": f"Proposed station {cell_id}",
+                "lat": lat,
+                "lon": lon,
+            }
+        )
+    return pd.concat([stations, pd.DataFrame(proposed)], ignore_index=True)
+
+
+def _build_trip_matrices(
+    stations: pd.DataFrame, candidates: pd.DataFrame, population: pd.DataFrame
+) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame]]:
+    """One gravity-model trip matrix per scenario, with that scenario's station set."""
+    matrices: dict[str, pd.DataFrame] = {}
+    station_sets: dict[str, pd.DataFrame] = {}
+    for scenario in SCENARIOS:
+        scenario_stations = _scenario_stations(stations, candidates, scenario)
+        station_sets[scenario] = scenario_stations
+        matrices[scenario] = generate_synthetic_trips(
+            scenario_stations, population, scenario=scenario
+        )
+    return matrices, station_sets
+
+
+def _build_routes(
+    edges: gpd.GeoDataFrame,
+    station_sets: dict[str, pd.DataFrame],
+    matrices: dict[str, pd.DataFrame],
+) -> pd.DataFrame:
+    """Route every trip pair, so route totals match the scenario trip matrix."""
+    graph = build_graph(edges)
+    route_cache: dict[tuple[str, str], list[str]] = {}
+    frames = []
+    for scenario in SCENARIOS:
+        routes, _ = route_station_pairs(
+            graph,
+            matrices[scenario],
+            station_sets[scenario],
+            edges=edges,
+            route_cache=route_cache,
+            max_snap_distance_m=FIXTURE_SNAP_DISTANCE_M,
+        )
+        frames.append(routes)
+    return pd.concat(frames, ignore_index=True)
 
 
 def generate_all_fixtures(output_dir: Path) -> None:
@@ -162,73 +230,23 @@ def generate_all_fixtures(output_dir: Path) -> None:
         df_candidates, "station_candidates", output_dir / "sample_station_candidates.parquet"
     )
 
-    # 5. Routes table
-    routes_data = [
-        {
-            "scenario": "baseline",
-            "start_station_id": "futar_001",
-            "end_station_id": "futar_002",
-            "route_type": "synthetic",
-            "edges": "n1-n2-0",
-            "trip_count": 120.0,
-        },
-        {
-            "scenario": "baseline",
-            "start_station_id": "futar_002",
-            "end_station_id": "futar_001",
-            "route_type": "synthetic",
-            "edges": "n2-n1-0",
-            "trip_count": 115.0,
-        },
-        {
-            "scenario": "baseline",
-            "start_station_id": "futar_001",
-            "end_station_id": "futar_003",
-            "route_type": "synthetic",
-            "edges": "n1-n3-0",
-            "trip_count": 210.0,
-        },
-        {
-            "scenario": "baseline",
-            "start_station_id": "futar_001",
-            "end_station_id": "futar_005",
-            "route_type": "synthetic",
-            "edges": "n1-n5-0",
-            "trip_count": 180.0,
-        },
-        {
-            "scenario": "lane_aware",
-            "start_station_id": "futar_001",
-            "end_station_id": f"new:{h3_cells[5]}",
-            "route_type": "synthetic",
-            "edges": "n1-n3-0",
-            "trip_count": 95.0,
-        },
-        {
-            "scenario": "population_only",
-            "start_station_id": "futar_001",
-            "end_station_id": f"new:{h3_cells[6]}",
-            "route_type": "synthetic",
-            "edges": "n1-n5-0",
-            "trip_count": 140.0,
-        },
-    ]
-    df_routes = pd.DataFrame(routes_data)
+    # 5. Trip matrices: one gravity-model run per scenario and station set.
+    matrices, station_sets = _build_trip_matrices(df_stations, df_candidates, df_population)
+    df_trip_matrix = pd.concat(matrices.values(), ignore_index=True)
+    save_contract_table(df_trip_matrix, "trip_matrix", output_dir / "sample_trip_matrix.parquet")
+
+    # 6. Routes: every trip pair is routed, so route totals match the trip matrix.
+    df_routes = _build_routes(gdf_edges, station_sets, matrices)
     save_contract_table(df_routes, "routes", output_dir / "sample_routes.parquet")
 
-    # 6. Edge scores and corridors use the same implementation as the pipeline.
+    # 7. Edge scores and corridors use the same implementation as the pipeline.
     df_edge_volumes = calculate_edge_route_volumes(df_routes)
     df_edge_scores = detect_gaps_and_score_edges(gdf_edges, df_edge_volumes)
     save_contract_table(df_edge_scores, "edge_scores", output_dir / "sample_edge_scores.parquet")
 
-    # 7. Corridors are derived from the generated edge scores.
+    # 8. Corridors are derived from the generated edge scores.
     df_corridors = merge_edges_into_corridors(gdf_edges, df_edge_scores)
     save_contract_table(df_corridors, "corridors", output_dir / "sample_corridors.parquet")
-
-    # Trip Matrix handoff interface: produced by the gravity model itself (baseline scenario),
-    # so the fixture always matches the documented formula and default parameters.
-    df_trip_matrix = generate_synthetic_trips(df_stations, df_population, scenario="baseline")
-    save_contract_table(df_trip_matrix, "trip_matrix", output_dir / "sample_trip_matrix.parquet")
 
     print(f"All 7 contract tables + trip matrix generated successfully in {output_dir}.")
 

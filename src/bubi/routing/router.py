@@ -12,7 +12,7 @@ import networkx as nx
 import pandas as pd
 
 from bubi.routing.report import unroutable_report
-from bubi.routing.snapping import snap_stations
+from bubi.routing.snapping import DEFAULT_MAX_SNAP_DISTANCE_M, snap_stations
 
 logger = logging.getLogger(__name__)
 
@@ -158,6 +158,7 @@ def route_station_pairs(
     alpha: float = 3.0,
     route_cache: Optional[dict[tuple[str, str], list[str]]] = None,
     edges: Optional[gpd.GeoDataFrame] = None,
+    max_snap_distance_m: float = DEFAULT_MAX_SNAP_DISTANCE_M,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Compute slope-aware shortest paths for trip pairs and aggregate volume.
 
@@ -175,6 +176,9 @@ def route_station_pairs(
             Keyed by ``(source_node, target_node)``.
         edges: Edges GeoDataFrame for spatial snapping.  When ``None``, snapping
             is skipped and station_ids are assumed to already be node_ids.
+        max_snap_distance_m: Stations farther than this from every graph node are
+            left unroutable. Raise it for sparse fixture graphs, where a station can
+            sit more than the default 200 m from a node.
 
     Returns:
         Tuple of (pd.DataFrame adhering to RoutesSchema, routing_report_dict).
@@ -187,7 +191,7 @@ def route_station_pairs(
 
     # --- snapping -----------------------------------------------------------------
     if edges is not None:
-        snapped = snap_stations(df_stations, edges)
+        snapped = snap_stations(df_stations, edges, max_distance_m=max_snap_distance_m)
     else:
         # Without an edges GeoDataFrame we cannot snap spatially; assume station_ids
         # map directly to graph node_ids (useful for tests with synthetic graphs).

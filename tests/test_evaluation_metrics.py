@@ -91,15 +91,15 @@ def test_fixture_metrics(fixture_result):
         assert sc[scenario]["n_proposed"] == 2
         assert sc[scenario]["per_station_config"] == pytest.approx(109.0)
         assert sc[scenario]["per_station_actual"] == pytest.approx(545.0)
-    assert sc["baseline"]["corridor_m"] == pytest.approx(2120.0)
-    assert sc["lane_aware"]["per_km"] == pytest.approx(1090 / 0.72)
-    # The routes fixture holds only new-station trips for the expansion scenarios.
-    assert sc["lane_aware"]["added_trips"] == pytest.approx(95.0 - 625.0)
+    assert sc["baseline"]["corridor_m"] == pytest.approx(3790.0)
+    assert sc["lane_aware"]["per_km"] == pytest.approx(1090 / 3.79)
+    # Routes are generated from the scenario trip matrices, so M11 follows D10.
+    assert sc["lane_aware"]["added_trips"] == pytest.approx(192.25 - 137.75)
     assert sc["baseline"]["routing"]["unroutable_pairs"] == 0
-    assert sc["lane_aware"]["routing"] is None
-    assert fixture_result["jaccard"][("lane_aware", "population_only")] == 0.0
-    assert fixture_result["jaccard"][("baseline", "lane_aware")] == pytest.approx(1 / 3)
-    assert fixture_result["robust_share"] == 0.0
+    assert sc["lane_aware"]["routing"]["unroutable_pairs"] == 0
+    assert fixture_result["jaccard"][("lane_aware", "population_only")] == 1.0
+    assert fixture_result["jaccard"][("baseline", "lane_aware")] == 1.0
+    assert fixture_result["robust_share"] == 1.0
     # The stations module picks a third cell that the hand-typed fixture lacks (PR #98).
     assert len(fixture_result["reselected"]["cells"]) == 3
     assert fixture_result["reselected"]["newly_served"] == 1340.0
