@@ -39,7 +39,9 @@ def test_scenario_runner_routes_proposed_stations_and_repeats_exactly(
     config["station_scoring"]["candidate_n"] = 1
     candidates = scenario_inputs["station_candidates"]
     top = candidates.loc[candidates["rank"] == 1].set_index("scenario")["cell_id"]
-    unselected = candidates.iloc[[0]].assign(cell_id="891e037aa4bffff", rank=pd.NA)
+    unselected = candidates.iloc[[0]].assign(
+        cell_id=h3.latlng_to_cell(47.0, 19.0, 9), rank=pd.NA
+    )
     scenario_inputs["station_candidates"] = pd.concat([candidates, unselected], ignore_index=True)
 
     # The street snippet has no node within snapping distance of the two proposed cells.
