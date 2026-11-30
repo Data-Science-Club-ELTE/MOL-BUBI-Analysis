@@ -220,7 +220,7 @@ def test_full_fixture_run_has_no_mismatches(fixture_inputs):
     assert report["mismatches"] == []
     assert report["gaps"] == []
     assert len(report["corridors"]) == 15
-    assert len(report["stations"]) == 3  # lane_aware selects one cell, population_only two
+    assert len(report["stations"]) == 4  # lane_aware 1 cell, population_only 3
     rows = report["corridors"] + report["corridor_edges"] + report["stations"]
     assert {row["status"] for row in rows} == {"match"}
 
@@ -233,13 +233,10 @@ def test_full_fixture_run_has_no_mismatches(fixture_inputs):
     assert {r["robustness_recomputed"] for r in report["corridors"]} == {"robust"}
 
 
-def test_committed_station_fixture_mismatch_is_flagged(fixture_inputs):
+def test_committed_station_fixture_matches_stations_module(fixture_inputs):
     report = generate_traceability_report(fixture_inputs)
-    mismatches = report["mismatches"]
-    assert {m["table"] for m in mismatches} == {"station_candidates"}
-    assert {m["owner"] for m in mismatches} == {"src/bubi/stations"}
-    assert {m["field"] for m in mismatches} == {"lane_connectivity", "score", "rank"}
-    assert "`src/bubi/stations`: 7 stored value(s) in `station_candidates`" in report["markdown"]
+    assert report["mismatches"] == []
+    assert {row["status"] for row in report["stations"]} == {"match"}
 
 
 def test_injected_mismatch_is_flagged(fixture_inputs):
@@ -332,7 +329,18 @@ def test_report_is_deterministic(fixture_inputs):
 
 
 def test_mismatch_status_names_the_fields(fixture_inputs):
-    report = generate_traceability_report(fixture_inputs)
-    row = next(r for r in report["stations"] if r["cell_id"] == "891e037ae63ffff")
+    candidates = _consistent_candidates(fixture_inputs).copy()
+    index = candidates.index[
+        (candidates["scenario"] == "lane_aware") & (candidates["cell_id"] == "891e037aa0bffff")
+    ][0]
+    candidates.loc[index, "lane_connectivity"] = 1.0
+    report = generate_traceability_report(
+        _with_tables(fixture_inputs, station_candidates=candidates)
+    )
+    row = next(
+        r
+        for r in report["stations"]
+        if r["scenario"] == "lane_aware" and r["cell_id"] == "891e037aa0bffff"
+    )
     assert row["status"] == MISMATCH
-    assert row["mismatched_fields"] == ["lane_connectivity", "score", "rank"]
+    assert "lane_connectivity" in row["mismatched_fields"]

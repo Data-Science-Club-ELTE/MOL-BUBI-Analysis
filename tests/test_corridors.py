@@ -231,8 +231,8 @@ def test_repo_fixtures_end_to_end(sample_edges, sample_routes):
     )
     assert baseline["rank"].tolist() == [1, 2, 3, 4, 5]
 
-    assert row_of(result, "n1-n3-0", "lane_aware")["score"] == pytest.approx(31836.303305)
-    assert row_of(result, "n1-n5-0", "population_only")["score"] == pytest.approx(40528.612217)
+    assert row_of(result, "n1-n3-0", "lane_aware")["score"] == pytest.approx(13475.681079)
+    assert row_of(result, "n1-n5-0", "population_only")["score"] == pytest.approx(40204.438982)
 
 
 # ---------------------------------------------------------------- corridors (#37)
@@ -461,18 +461,18 @@ def test_repo_fixtures_corridors_end_to_end(sample_edges, sample_routes):
         (["n1-n3-0"], 14117.169741, 5),
     ]
     assert corridor_list(result, "lane_aware") == [
-        (["n5-n1-0"], 42343.326197, 1),
-        (["n1-n5-0"], 40528.612217, 2),
-        (["n3-n1-0"], 34975.093771, 3),
-        (["n1-n3-0"], 31836.303305, 4),
-        (["n2-n1-0"], 23912.195112, 5),
+        (["n1-n5-0"], 39693.195555, 1),
+        (["n5-n1-0"], 37967.404444, 2),
+        (["n2-n1-0"], 21777.548634, 3),
+        (["n3-n1-0"], 14014.708323, 4),
+        (["n1-n3-0"], 13475.681079, 5),
     ]
     assert corridor_list(result, "population_only") == [
-        (["n5-n1-0"], 42343.326197, 1),
-        (["n1-n5-0"], 40528.612217, 2),
-        (["n3-n1-0"], 34975.093771, 3),
-        (["n1-n3-0"], 31836.303305, 4),
-        (["n2-n1-0"], 23912.195112, 5),
+        (["n5-n1-0"], 42004.637742, 1),
+        (["n1-n5-0"], 40204.438982, 2),
+        (["n3-n1-0"], 34921.625760, 3),
+        (["n1-n3-0"], 31787.633705, 4),
+        (["n2-n1-0"], 26806.201269, 5),
     ]
     assert result.loc[result["scenario"] == "lane_aware", "corridor_id"].tolist() == [
         "corr_la_01",

@@ -10,6 +10,7 @@ from pathlib import Path
 import geopandas as gpd
 import h3
 import pandas as pd
+import yaml
 from shapely.geometry import LineString
 
 from bubi.contracts.io import save_contract_table
@@ -20,12 +21,45 @@ from bubi.corridors import (
 )
 from bubi.demand.gravity import generate_synthetic_trips
 from bubi.routing import build_graph, route_station_pairs
+from bubi.stations.selector import (
+    compute_lane_connectivity,
+    filter_candidate_cells,
+    select_proposed_stations,
+)
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CONFIG_PATH = REPO_ROOT / "config" / "default_config.yaml"
 SCENARIOS = ("baseline", "lane_aware", "population_only")
 
 # Proposed stations can sit more than 1 km from a node in this small fixture graph.
 # Real routing uses the 200 m default; the fixture routes them to the nearest node.
 FIXTURE_SNAP_DISTANCE_M = 2000.0
+
+
+def _build_station_candidates(
+    stations: pd.DataFrame,
+    population: pd.DataFrame,
+    edges: gpd.GeoDataFrame,
+    config: dict,
+) -> pd.DataFrame:
+    """Station candidates produced by the stations module, not typed by hand."""
+    scoring = config["station_scoring"]
+    pool = filter_candidate_cells(
+        population,
+        stations,
+        scoring["walk_coverage_threshold_m"],
+        config["demand"]["population_threshold_per_cell"],
+    )
+    connectivity = compute_lane_connectivity(
+        sorted(pool["cell_id"]), edges, stations, reach_m=scoring["R"]
+    )
+    pool["lane_connectivity"] = pool["cell_id"].map(connectivity)
+
+    frames = [
+        select_proposed_stations(pool, scenario, scoring["candidate_n"], scoring["min_spacing_m"])
+        for scenario in SCENARIOS[1:]
+    ]
+    return pd.concat(frames, ignore_index=True)
 
 
 def _scenario_stations(
@@ -190,42 +224,9 @@ def generate_all_fixtures(output_dir: Path) -> None:
     gdf_edges = gpd.GeoDataFrame(edges_data, crs="EPSG:4326")
     save_contract_table(gdf_edges, "edges", output_dir / "sample_edges.parquet")
 
-    # 4. Station Candidates
-    candidates_data = [
-        {
-            "scenario": "lane_aware",
-            "cell_id": h3_cells[5],
-            "population": 380.0,
-            "lane_connectivity": 0.85,
-            "score": 0.81,
-            "rank": 1,
-        },
-        {
-            "scenario": "lane_aware",
-            "cell_id": h3_cells[6],
-            "population": 710.0,
-            "lane_connectivity": 0.40,
-            "score": 0.55,
-            "rank": 2,
-        },
-        {
-            "scenario": "population_only",
-            "cell_id": h3_cells[6],
-            "population": 710.0,
-            "lane_connectivity": None,
-            "score": 0.95,
-            "rank": 1,
-        },
-        {
-            "scenario": "population_only",
-            "cell_id": h3_cells[5],
-            "population": 380.0,
-            "lane_connectivity": None,
-            "score": 0.52,
-            "rank": 2,
-        },
-    ]
-    df_candidates = pd.DataFrame(candidates_data)
+    # 4. Station Candidates, selected by the stations module from the fixture inputs.
+    config = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+    df_candidates = _build_station_candidates(df_stations, df_population, gdf_edges, config)
     save_contract_table(
         df_candidates, "station_candidates", output_dir / "sample_station_candidates.parquet"
     )

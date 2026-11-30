@@ -203,7 +203,7 @@ def test_sample_routes_fixture(sample_routes):
     # The fixture contains both directions of the n1-n2 street.
     assert volume_of(result, "n1-n2-0") == pytest.approx(41.56346531644629)
     assert volume_of(result, "n2-n1-0") == pytest.approx(41.56346531644629)
-    assert volume_of(result, "n1-n3-0", "lane_aware") == pytest.approx(39.8576569557247)
+    assert volume_of(result, "n1-n3-0", "lane_aware") == pytest.approx(15.971177575566509)
     edge_count = sample_routes["edges"].map(lambda edges: len(json.loads(edges)))
     expected_volume = (sample_routes["trip_count"] * edge_count).sum()
     assert result["volume"].sum() == pytest.approx(expected_volume)
