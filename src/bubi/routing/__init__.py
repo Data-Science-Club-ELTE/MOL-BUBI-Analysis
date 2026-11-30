@@ -9,6 +9,7 @@ helpers from their submodules:
 
 from bubi.routing.map_matching import CorridorMatcher, make_corridor_matcher
 from bubi.routing.router import (
+    DEFAULT_NO_LANE_PENALTY,
     build_graph,
     compute_edge_weight,
     interpolate_bridge_grade,
@@ -17,6 +18,7 @@ from bubi.routing.router import (
 
 __all__ = [
     "CorridorMatcher",
+    "DEFAULT_NO_LANE_PENALTY",
     "build_graph",
     "compute_edge_weight",
     "interpolate_bridge_grade",

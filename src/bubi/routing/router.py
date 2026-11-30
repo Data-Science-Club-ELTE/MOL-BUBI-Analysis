@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import math
@@ -20,20 +21,30 @@ logger = logging.getLogger(__name__)
 # (1.9 s versus 40 to 150 ms in the 2026-11-27 samples). Below this many targets
 # per source, the single-pair search is cheaper.
 MIN_GROUPED_TARGETS = 64
+DEFAULT_NO_LANE_PENALTY = 0.05
 
 
 def compute_edge_weight(
     length_m: float,
     grade: float,
     alpha: float = 3.0,
+    has_dedicated_lane: bool = True,
+    no_lane_penalty: float = DEFAULT_NO_LANE_PENALTY,
 ) -> float:
-    """Compute slope-penalized edge weight.
+    """Compute slope- and lane-aware edge weight.
 
     Formula:
-        cost = length_m * (1 + alpha * max(0, grade))
+        cost = length_m * (1 + alpha * max(0, grade)) * lane_factor
+
+    where ``lane_factor`` is ``1.0`` when ``has_dedicated_lane`` is ``True``
+    and ``1.0 + no_lane_penalty`` otherwise. A uniform multiplier on edges
+    without a dedicated lane cancels out between routes that share no lanes.
     """
+    if no_lane_penalty < 0:
+        raise ValueError(f"no_lane_penalty must be non-negative, got {no_lane_penalty!r}")
     uphill_penalty = alpha * max(0.0, grade)
-    return length_m * (1.0 + uphill_penalty)
+    lane_factor = 1.0 if has_dedicated_lane else 1.0 + no_lane_penalty
+    return length_m * (1.0 + uphill_penalty) * lane_factor
 
 
 def interpolate_bridge_grade(
@@ -54,12 +65,17 @@ def interpolate_bridge_grade(
     return grade
 
 
-def build_graph(edges: gpd.GeoDataFrame, alpha: float = 3.0) -> nx.MultiDiGraph:
+def build_graph(
+    edges: gpd.GeoDataFrame,
+    alpha: float = 3.0,
+    no_lane_penalty: float = DEFAULT_NO_LANE_PENALTY,
+) -> nx.MultiDiGraph:
     """Build a weighted directed graph from the edges table.
 
-    Each edge gets ``length_m``, ``grade``, and ``weight`` (from :func:`compute_edge_weight`)
-    as attributes.  The reverse direction of an edge uses the negated grade: travelling
-    downhill costs less, travelling uphill costs more.
+    Each edge gets ``length_m``, ``grade``, ``has_dedicated_lane``, and ``weight``
+    (from :func:`compute_edge_weight`) as attributes.  The reverse direction of an
+    edge uses the negated grade: travelling downhill costs less, travelling uphill
+    costs more.
 
     If the edges table contains ``is_bridge`` or ``is_tunnel`` columns, grade is
     interpolated to zero for those edges before computing the weight.
@@ -67,29 +83,58 @@ def build_graph(edges: gpd.GeoDataFrame, alpha: float = 3.0) -> nx.MultiDiGraph:
     Edges whose grade is NaN are treated as flat (grade=0) and counted in the
     ``missing_grade_edges`` graph attribute so callers can surface the information.
     """
+    if no_lane_penalty < 0:
+        raise ValueError(f"no_lane_penalty must be non-negative, got {no_lane_penalty!r}")
     graph = nx.MultiDiGraph()
     has_grade = "grade" in edges.columns
     has_bridge = "is_bridge" in edges.columns
     has_tunnel = "is_tunnel" in edges.columns
+    has_lane_col = "has_dedicated_lane" in edges.columns
+
+    grades = edges["grade"] if has_grade else itertools.repeat(0.0)
+    bridges = edges["is_bridge"] if has_bridge else itertools.repeat(False)
+    tunnels = edges["is_tunnel"] if has_tunnel else itertools.repeat(False)
+    lanes = edges["has_dedicated_lane"] if has_lane_col else itertools.repeat(False)
+
     missing_grade_count = 0
-    for _, row in edges.iterrows():
-        edge_id = str(row["edge_id"])
+    for edge_id_raw, length_raw, grade_raw, bridge_raw, tunnel_raw, lane_raw in zip(
+        edges["edge_id"], edges["length_m"], grades, bridges, tunnels, lanes
+    ):
+        edge_id = str(edge_id_raw)
         parts = edge_id.split("-")
         if len(parts) != 3:
             raise ValueError(f"edge_id must look like 'u-v-key', got {edge_id!r}")
         u, v = parts[0], parts[1]
         key = int(parts[2])
-        length_m = float(row["length_m"])
-        raw_grade = float(row.get("grade", 0.0)) if has_grade else 0.0
-        if has_grade and math.isnan(raw_grade):
-            # Grade is absent for this edge; treat as flat and record the gap.
-            missing_grade_count += 1
+        length_m = float(length_raw)
+        if has_grade:
+            raw_grade = float(grade_raw) if pd.notna(grade_raw) else float("nan")
+            if math.isnan(raw_grade):
+                # Grade is absent for this edge; treat as flat and record the gap.
+                missing_grade_count += 1
+                raw_grade = 0.0
+        else:
             raw_grade = 0.0
-        is_bridge = bool(row.get("is_bridge", False)) if has_bridge else False
-        is_tunnel = bool(row.get("is_tunnel", False)) if has_tunnel else False
+        is_bridge = bool(bridge_raw) if has_bridge and pd.notna(bridge_raw) else False
+        is_tunnel = bool(tunnel_raw) if has_tunnel and pd.notna(tunnel_raw) else False
+        has_dedicated_lane = bool(lane_raw) if has_lane_col and pd.notna(lane_raw) else False
         grade = interpolate_bridge_grade(raw_grade, is_bridge, is_tunnel)
-        weight = compute_edge_weight(length_m, grade, alpha)
-        graph.add_edge(u, v, key=key, length_m=length_m, grade=grade, weight=weight)
+        weight = compute_edge_weight(
+            length_m,
+            grade,
+            alpha,
+            has_dedicated_lane=has_dedicated_lane,
+            no_lane_penalty=no_lane_penalty,
+        )
+        graph.add_edge(
+            u,
+            v,
+            key=key,
+            length_m=length_m,
+            grade=grade,
+            has_dedicated_lane=has_dedicated_lane,
+            weight=weight,
+        )
     graph.graph["missing_grade_edges"] = missing_grade_count
     return graph
 
@@ -159,15 +204,16 @@ def route_station_pairs(
     route_cache: Optional[dict[tuple[str, str], list[str]]] = None,
     edges: Optional[gpd.GeoDataFrame] = None,
     max_snap_distance_m: float = DEFAULT_MAX_SNAP_DISTANCE_M,
+    no_lane_penalty: float = DEFAULT_NO_LANE_PENALTY,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Compute slope-aware shortest paths for trip pairs and aggregate volume.
+    """Compute slope- and lane-aware shortest paths for trip pairs and aggregate volume.
 
     Pairs are grouped by source node. A source with at least ``MIN_GROUPED_TARGETS``
     destinations gets one Dijkstra for all of them; smaller groups keep the
     per-pair search, which is cheaper.
 
     Args:
-        graph: NetworkX graph with length_m, grade, and weight edge attributes.
+        graph: NetworkX graph with length_m, grade, has_dedicated_lane, and weight edge attrs.
             Use :func:`build_graph` to create one from an edges GeoDataFrame.
         df_trips: Handoff trip matrix (TripMatrixSchema).
         df_stations: Station coordinates for snapping to graph nodes.
@@ -179,6 +225,8 @@ def route_station_pairs(
         max_snap_distance_m: Stations farther than this from every graph node are
             left unroutable. Raise it for sparse fixture graphs, where a station can
             sit more than the default 200 m from a node.
+        no_lane_penalty: Relative weight penalty added to edges without a dedicated
+            bike lane (only used if graph lacks ``weight`` attrs). Default ``0.05``.
 
     Returns:
         Tuple of (pd.DataFrame adhering to RoutesSchema, routing_report_dict).
@@ -187,7 +235,7 @@ def route_station_pairs(
         route_cache = {}
 
     # Ensure graph edges have weights; add them if missing
-    _ensure_weights(graph, alpha)
+    _ensure_weights(graph, alpha, no_lane_penalty)
 
     # --- snapping -----------------------------------------------------------------
     if edges is not None:
@@ -332,13 +380,19 @@ def _empty_routes() -> pd.DataFrame:
     )
 
 
-def _ensure_weights(graph: nx.MultiDiGraph, alpha: float) -> None:
+def _ensure_weights(
+    graph: nx.MultiDiGraph,
+    alpha: float,
+    no_lane_penalty: float = DEFAULT_NO_LANE_PENALTY,
+) -> None:
     """Add ``weight`` attribute to edges that lack one.
 
     Edges with a NaN grade are treated as flat (grade=0) and counted in the
     ``missing_grade_edges`` graph attribute, accumulating on top of any count
     already set by :func:`build_graph`.
     """
+    if no_lane_penalty < 0:
+        raise ValueError(f"no_lane_penalty must be non-negative, got {no_lane_penalty!r}")
     missing = 0
     for _u, _v, data in graph.edges(data=True):
         if "weight" not in data:
@@ -347,7 +401,14 @@ def _ensure_weights(graph: nx.MultiDiGraph, alpha: float) -> None:
             if math.isnan(raw_grade):
                 missing += 1
                 raw_grade = 0.0
-            data["weight"] = compute_edge_weight(length_m, raw_grade, alpha)
+            has_lane = bool(data.get("has_dedicated_lane", False))
+            data["weight"] = compute_edge_weight(
+                length_m,
+                raw_grade,
+                alpha,
+                has_dedicated_lane=has_lane,
+                no_lane_penalty=no_lane_penalty,
+            )
     # Accumulate into graph attribute (may already be set by build_graph)
     graph.graph["missing_grade_edges"] = graph.graph.get("missing_grade_edges", 0) + missing
 

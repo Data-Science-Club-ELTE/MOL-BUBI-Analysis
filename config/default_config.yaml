@@ -37,6 +37,8 @@ network:
   # 3x3 mean on the surface model before sampling; 1 disables it.
   elevation_smoothing_window: 3
   uphill_penalty_alpha: 3.0
+  # Relative weight penalty on directed edges without a dedicated bike lane (0.05 = +5%).
+  no_lane_penalty: 0.05
 
 demand:
   population_source: "worldpop_2026_CN_100m_R2025A"
