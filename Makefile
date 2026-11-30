@@ -1,4 +1,4 @@
-.PHONY: install test lint format fixtures population station-sensitivity dashboard measure-dashboard run-pipeline scenarios routes traceability-report clean
+.PHONY: install test lint format fixtures population station-sensitivity dashboard measure-dashboard measure-routing run-pipeline scenarios routes traceability-report clean
 
 VENV = .venv
 PYTHON = $(VENV)/bin/python
@@ -44,6 +44,9 @@ dashboard:
 
 measure-dashboard:
 	$(PYTHON) scripts/measure_dashboard_load.py $(MEASURE_ARGS)
+
+measure-routing:
+	$(PYTHON) scripts/measure_routing_performance.py $(ROUTING_ARGS)
 
 clean:
 	rm -rf $(VENV) .pytest_cache .ruff_cache __pycache__ build dist *.egg-info
