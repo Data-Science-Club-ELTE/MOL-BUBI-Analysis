@@ -11,7 +11,7 @@
 2. Provide layer toggles:
    - Existing stations (BKK Futár snapshot).
    - Proposed expansion stations (`lane_aware` and `population_only`).
-   - Street network with per-direction bike lane status (green = dedicated lane, gray = missing lane).
+   - Bike-lane directions (green = dedicated lane); directions without a lane are not drawn.
    - High-priority recommended corridors highlighted in bold red/amber.
 3. Provide scenario switcher (`baseline`, `lane_aware`, `population_only`).
 4. Display summary metrics (demand, served population, corridor km).
@@ -79,15 +79,15 @@ for every scenario (`make test`).
 
 ## 5. Week 2: Baseline Map for All of Budapest
 
-The main map opens zoomed to every station and street, and draws the whole street network coloured
-by lane status per direction.
+The main map opens zoomed to every station and street, and draws only the directions that have a
+dedicated bike lane.
 
 ### How the street layer is drawn
 
 | What | How |
 |---|---|
-| One layer | `lane_status_geojson()` turns the `edges` table into one GeoJSON FeatureCollection with two MultiLineString features: `{"lane": "yes"}` and `{"lane": "no"}`. `LaneStatusLayer` adds it to the map as a single `L.geoJson` layer. Week 1 drew one Folium `PolyLine` per edge. |
-| Per direction | Each directed edge is shifted 4 m to the right of travel (`shift_right()`), so a two-way street shows two lines. Green: that direction has a dedicated lane. Grey: it has none. |
+| One layer | `lane_status_geojson()` turns the `edges` table into one GeoJSON FeatureCollection with one MultiLineString feature, `{"lane": "yes"}`, holding only directions with a dedicated lane. `LaneStatusLayer` adds it to the map as a single `L.geoJson` layer. Week 1 drew one Folium `PolyLine` per edge. |
+| Per direction | Each directed edge with a dedicated lane is shifted 4 m to the right of travel (`shift_right()`), so a two-way street with lanes on both sides shows two lines. Directions without a lane are not drawn. |
 | Colours | A JavaScript style function picks the colour in the browser, so the page carries no per-edge style data. |
 | Size | Geometries are simplified to 1 m and coordinates rounded to 5 decimals (about 1 m). |
 | Drawing | The map uses Leaflet's canvas renderer (`prefer_canvas=True`). The street layer ignores the mouse; checking every line on each mouse move makes the map lag. |

@@ -228,28 +228,27 @@ def all_children(element) -> list:
 
 
 def lines_by_status(geojson_text: str) -> dict[str, list]:
-    """Parse lane_status_geojson output into {"yes"/"no": list of line coordinate lists}."""
+    """Parse lane_status_geojson output into {"yes": list of line coordinate lists}."""
     geojson = json.loads(geojson_text)
     assert geojson["type"] == "FeatureCollection"
     return {f["properties"]["lane"]: f["geometry"]["coordinates"] for f in geojson["features"]}
 
 
-def test_lane_geojson_groups_directions_by_their_own_lane_status():
+def test_lane_geojson_keeps_only_lane_directions():
     lines = lines_by_status(lane_status_geojson(two_way_street(lane_forward=True, lane_back=False)))
 
-    # One feature per status, each holding one line per directed edge.
-    assert set(lines) == {"yes", "no"}
-    assert len(lines["yes"]) == 1 and len(lines["no"]) == 1
+    # One feature for lane directions, holding one line for the lane edge only.
+    assert set(lines) == {"yes"}
+    assert len(lines["yes"]) == 1
 
 
 def test_lane_geojson_draws_each_direction_on_its_right_side():
-    lines = lines_by_status(lane_status_geojson(two_way_street(True, False)))
+    lines = lines_by_status(lane_status_geojson(two_way_street(True, True)))
 
-    # a-b-0 (lane) runs east, so its right-hand side is south; b-a-0 (no lane) runs west.
-    east_lat = lines["yes"][0][0][1]
-    west_lat = lines["no"][0][0][1]
-    assert east_lat < 47.497 < west_lat
-    gap_m = (west_lat - east_lat) * 111_320
+    # a-b-0 runs east, so its right-hand side is south; b-a-0 runs west.
+    lats = [part[0][1] for part in lines["yes"]]
+    assert min(lats) < 47.497 < max(lats)
+    gap_m = (max(lats) - min(lats)) * 111_320
     assert 7.0 < gap_m < 9.0  # 4 m each side, within the ~1 m rounding
 
 
@@ -262,6 +261,14 @@ def test_lane_geojson_rounds_coordinates_to_about_one_metre():
 def test_lane_geojson_of_no_edges_is_empty():
     empty = two_way_street(True, True).iloc[0:0]
     assert json.loads(lane_status_geojson(empty)) == {"type": "FeatureCollection", "features": []}
+
+
+def test_lane_geojson_of_no_lane_edges_is_empty():
+    no_lanes = two_way_street(False, False)
+    assert json.loads(lane_status_geojson(no_lanes)) == {
+        "type": "FeatureCollection",
+        "features": [],
+    }
 
 
 def test_shift_right_moves_a_line_to_the_right_of_travel():
@@ -289,7 +296,9 @@ def test_edges_are_one_geojson_layer_not_one_line_per_edge(fixtures_dir: Path):
     lane_layers = layers_of(fmap, LaneStatusLayer)
     assert len(lane_layers) == 1
     lines = lines_by_status(lane_layers[0].geojson)
-    assert sum(len(parts) for parts in lines.values()) == len(data.get("edges"))
+    lane_edges = int(data.get("edges")["has_dedicated_lane"].sum())
+    assert sum(len(parts) for parts in lines.values()) == lane_edges
+    assert "no" not in lines
     assert not any(isinstance(c, folium.PolyLine) for c in all_children(fmap))
     assert "L.geoJson(" in fmap.get_root().render()
 
@@ -323,7 +332,7 @@ def test_legend_explains_the_lane_colours(fixtures_dir: Path):
     assert len(legends) == 1
     html = legends[0].html
     assert "Bike lane in this direction" in html and LANE_COLOR in html
-    assert "No bike lane in this direction" in html and NO_LANE_COLOR in html
+    assert "No bike lane in this direction" not in html
     assert "right-hand side of travel" in html
     assert "Existing station" in html
 
