@@ -863,7 +863,7 @@ def test_nan_grade_via_ensure_weights_counted_in_report():
     df, report = route_station_pairs(g, trips, stations, alpha=3.0)
 
     assert report["missing_grade_edges"] == 1
-    assert df.iloc[0]["edges"] == "A-B-0"
+    assert df.iloc[0]["edges"] == _route_edges("A-B-0")
 
 
 def test_nan_grade_logged_as_warning(caplog):
