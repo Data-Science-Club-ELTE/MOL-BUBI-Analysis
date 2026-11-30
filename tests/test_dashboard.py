@@ -294,6 +294,18 @@ def test_edges_are_one_geojson_layer_not_one_line_per_edge(fixtures_dir: Path):
     assert "L.geoJson(" in fmap.get_root().render()
 
 
+def test_corridor_layer_reports_unknown_edges(fixtures_dir: Path):
+    data = load_dashboard_data(fixtures_dir)
+    corridors = data.get("corridors").copy()
+    first_baseline = corridors.index[corridors["scenario"] == "baseline"][0]
+    corridors.loc[first_baseline, "edge_ids"] = '["missing-edge"]'
+    data.tables["corridors"] = corridors
+
+    _, notes = build_map(data, replace(ALL_LAYERS, scenario="baseline"))
+
+    assert any("missing-edge" in note for note in notes)
+
+
 def test_stations_are_one_geojson_layer(fixtures_dir: Path):
     data = load_dashboard_data(fixtures_dir)
     settings = replace(ALL_LAYERS, show_lanes=False, show_proposed=False, show_corridors=False)
