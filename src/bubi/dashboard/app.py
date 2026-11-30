@@ -137,9 +137,9 @@ class Settings:
 # ---------------------------------------------------------------- data access
 
 
-@st.cache_data(show_spinner="Loading data tables…")
+@st.cache_resource(show_spinner="Loading data tables…")
 def _cached_load(data_dir_override: str | None, files_changed_at: float) -> DashboardData:
-    """Cached per data folder; ``files_changed_at`` makes the cache reload after data changes."""
+    """Shared, read-only tables; ``files_changed_at`` reloads them after data changes."""
     return load_dashboard_data()
 
 
@@ -696,7 +696,8 @@ def build_map(
         elif not corridors.empty:
             top = corridors.sort_values("rank").head(settings.top_n)
             layer = folium.FeatureGroup(name="Top corridors")
-            edges_by_id = edges.set_index("edge_id")
+            wanted = {edge_id for value in top["edge_ids"] for edge_id in as_id_list(value)}
+            edges_by_id = edges[edges["edge_id"].isin(wanted)].set_index("edge_id")
             for _, corridor in top.iterrows():
                 for edge_id in as_id_list(corridor["edge_ids"]):
                     if edge_id not in edges_by_id.index:
@@ -866,19 +867,6 @@ def render_metrics(data: DashboardData, scenario: str) -> None:
     )
 
 
-def render_detail_panel(map_state: dict | None) -> None:
-    st.markdown("#### Selected recommendation")
-    clicked = (map_state or {}).get("last_object_clicked_tooltip")
-    if clicked:
-        st.info(clicked)
-    else:
-        st.caption("Click a corridor or station on the map.")
-    st.caption(
-        "Week 4: full score breakdown here (volume × gap length × continuity, or "
-        "population × lane connectivity) and the robustness label."
-    )
-
-
 def render_scenario_comparison(data: DashboardData, settings: Settings) -> None:
     st.subheader("Scenario comparison")
     st.caption(
@@ -1024,7 +1012,11 @@ def corridors_geojson(
         if edges.crs is None or edges.crs.to_string() == "EPSG:4326"
         else edges.to_crs("EPSG:4326")
     )
-    edges_by_id = edges_wgs84.set_index("edge_id") if not edges_wgs84.empty else edges_wgs84
+    if edges_wgs84.empty:
+        edges_by_id = edges_wgs84
+    else:
+        needed = {edge_id for value in filtered["edge_ids"] for edge_id in as_id_list(value)}
+        edges_by_id = edges_wgs84[edges_wgs84["edge_id"].isin(needed)].set_index("edge_id")
 
     features = []
     for _, row in filtered.iterrows():
@@ -1140,6 +1132,17 @@ def _export_payloads(
     ), None
 
 
+@st.cache_resource(show_spinner="Preparing exports…")
+def _cached_export_payloads(
+    data_dir_override: str | None, files_changed_at: float, scenario: str
+) -> dict[str, tuple[tuple[str, bytes, str, bytes] | None, str | None]]:
+    """Build export bytes once per data version and scenario, not once per rerun."""
+    data = _cached_load(data_dir_override, files_changed_at)
+    return {
+        kind: _export_payloads(data, scenario, kind) for kind in ("corridors", "station_candidates")
+    }
+
+
 def write_scenario_exports(
     data: DashboardData,
     scenario: str,
@@ -1189,7 +1192,12 @@ def _render_download_buttons(
     )
 
 
-def render_sidebar_exports(data: DashboardData, scenario: str, exports_dir: Path) -> None:
+def render_sidebar_exports(
+    data: DashboardData,
+    scenario: str,
+    payloads: dict[str, tuple[tuple[str, bytes, str, bytes] | None, str | None]],
+    exports_dir: Path,
+) -> None:
     sidebar = st.sidebar
     sidebar.divider()
     sidebar.header("Exports")
@@ -1198,7 +1206,7 @@ def render_sidebar_exports(data: DashboardData, scenario: str, exports_dir: Path
         ("corridors", "📥 Corridors (CSV)", "🗺️ Corridors (GeoJSON)"),
         ("station_candidates", "📥 Station candidates (CSV)", "🗺️ Station candidates (GeoJSON)"),
     ):
-        payload, reason = _export_payloads(data, scenario, kind)
+        payload, reason = payloads[kind]
         if payload is not None:
             _render_download_buttons(
                 sidebar,
@@ -1226,6 +1234,7 @@ def render_sidebar_exports(data: DashboardData, scenario: str, exports_dir: Path
 def render_tables(
     data: DashboardData,
     scenario: str,
+    payloads: dict[str, tuple[tuple[str, bytes, str, bytes] | None, str | None]],
     exports_dir: Path = EXPORTS_DIR,
 ) -> None:
     corridors_table = data.get("corridors")
@@ -1235,7 +1244,7 @@ def render_tables(
     tab1, tab2, tab3 = st.tabs(["Top corridors", "Station candidates", "Methodology & limitations"])
 
     with tab1:
-        payload, reason = _export_payloads(data, scenario, "corridors")
+        payload, reason = payloads["corridors"]
         if corridors_table is None:
             st.warning(reason)
         elif corridors.empty:
@@ -1253,7 +1262,7 @@ def render_tables(
             )
 
     with tab2:
-        payload, reason = _export_payloads(data, scenario, "station_candidates")
+        payload, reason = payloads["station_candidates"]
         if candidates_table is None:
             if scenario == "baseline":
                 st.write("No proposed stations in this scenario.")
@@ -1315,7 +1324,8 @@ def main() -> None:
         st.error(f"**The dashboard cannot start because of a data problem.**\n\n{err}")
         st.stop()
 
-    render_sidebar_exports(data, settings.scenario, exports_dir)
+    payloads = _cached_export_payloads(*cache_key, settings.scenario)
+    render_sidebar_exports(data, settings.scenario, payloads, exports_dir)
     render_header(data)
     for warning in data.warnings:
         st.warning(warning)
@@ -1328,11 +1338,11 @@ def main() -> None:
         _cached_route_layer(*cache_key, settings.scenario) if settings.show_routes else None
     )
     fmap, notes = build_map(data, settings, lane_geojson, route_layer)
-    map_state = st_folium(
+    st_folium(
         fmap,
         height=560,
         use_container_width=True,
-        returned_objects=["last_object_clicked_tooltip"],
+        returned_objects=[],
     )
     st.caption(
         f"{len(data.get('edges')):,} directed street edges · map prepared on the server in "
@@ -1341,10 +1351,9 @@ def main() -> None:
     st.caption(DATA_ATTRIBUTION)
     for note in fixture_notes(data) + notes:
         st.caption(f"⚠️ {note}")
-    render_detail_panel(map_state)
 
     render_scenario_comparison(data, settings)
-    render_tables(data, settings.scenario, exports_dir)
+    render_tables(data, settings.scenario, payloads, exports_dir)
 
 
 if __name__ == "__main__":
