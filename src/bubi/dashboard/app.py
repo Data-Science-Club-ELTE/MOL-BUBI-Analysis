@@ -238,37 +238,37 @@ def shift_right(lines: np.ndarray, distance: float) -> np.ndarray:
 
 
 def lane_status_geojson(edges: gpd.GeoDataFrame | None) -> str:
-    """Every directed edge as GeoJSON text, grouped by lane status.
+    """Every directed edge with a dedicated lane as GeoJSON text.
 
-    The result is a FeatureCollection with at most two features: ``{"lane": "yes"}`` holds
-    every direction that has a dedicated lane and ``{"lane": "no"}`` every direction that
-    has none, each as one MultiLineString. Two features instead of one per edge keep the
-    page small and let the browser draw the whole city at once.
+    The result is a FeatureCollection with one ``{"lane": "yes"}`` feature holding a
+    MultiLineString of all lane directions. Directions without a lane are omitted. One
+    feature instead of one per edge keeps the page small and lets the browser draw the
+    whole city at once.
 
     Each edge (a LineString) is moved ``LANE_OFFSET_M`` to the right of travel so both
     directions of a street stay visible, simplified to ``SIMPLIFY_M`` and rounded to
     about 1 m.
     """
-    features = []
-    if edges is not None and not edges.empty:
-        source = gpd.GeoSeries(edges.geometry.values, crs=edges.crs or "EPSG:4326")
-        simplified = source.to_crs(METRIC_CRS).simplify(SIMPLIFY_M)
-        shifted = shift_right(simplified.to_numpy(), LANE_OFFSET_M)
-        lines = (
-            gpd.GeoSeries(shifted, crs=METRIC_CRS)
-            .to_crs("EPSG:4326")
-            .set_precision(COORD_PRECISION, mode="pointwise")
-            .to_numpy()
-        )
-        has_lane = edges["has_dedicated_lane"].to_numpy(dtype=bool)
-        for lane, mask in (("yes", has_lane), ("no", ~has_lane)):
-            if not mask.any():
-                continue
-            geometry = shapely.to_geojson(shapely.multilinestrings(lines[mask]))
-            features.append(
-                f'{{"type":"Feature","properties":{{"lane":"{lane}"}},"geometry":{geometry}}}'
-            )
-    return '{"type":"FeatureCollection","features":[' + ",".join(features) + "]}"
+    if edges is None or edges.empty:
+        return '{"type":"FeatureCollection","features":[]}'
+    has_lane = edges["has_dedicated_lane"].to_numpy(dtype=bool)
+    if not has_lane.any():
+        return '{"type":"FeatureCollection","features":[]}'
+    source = gpd.GeoSeries(edges.geometry.values[has_lane], crs=edges.crs or "EPSG:4326")
+    simplified = source.to_crs(METRIC_CRS).simplify(SIMPLIFY_M)
+    shifted = shift_right(simplified.to_numpy(), LANE_OFFSET_M)
+    lines = (
+        gpd.GeoSeries(shifted, crs=METRIC_CRS)
+        .to_crs("EPSG:4326")
+        .set_precision(COORD_PRECISION, mode="pointwise")
+        .to_numpy()
+    )
+    geometry = shapely.to_geojson(shapely.multilinestrings(lines))
+    return (
+        '{"type":"FeatureCollection","features":['
+        f'{{"type":"Feature","properties":{{"lane":"yes"}},"geometry":{geometry}}}'
+        "]}"
+    )
 
 
 @dataclass
@@ -669,9 +669,6 @@ def build_map(
         geojson = lane_geojson if lane_geojson is not None else lane_status_geojson(edges)
         fmap.add_child(LaneStatusLayer(geojson))
         legend.append((_line_swatch(LANE_COLOR, LANE_WEIGHT), "Bike lane in this direction"))
-        legend.append(
-            (_line_swatch(NO_LANE_COLOR, NO_LANE_WEIGHT), "No bike lane in this direction")
-        )
 
     routes_table = data.get("routes")
     routes = for_scenario(routes_table, scenario)
