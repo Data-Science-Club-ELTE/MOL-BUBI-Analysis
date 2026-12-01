@@ -12,7 +12,12 @@ import yaml
 from rasterio.transform import from_origin
 
 from bubi.contracts.io import load_contract_table
-from bubi.contracts.schemas import CorridorsSchema, EdgeScoresSchema, TripMatrixSchema
+from bubi.contracts.schemas import (
+    CorridorsSchema,
+    EdgeScoresSchema,
+    StationCandidatesSchema,
+    TripMatrixSchema,
+)
 from bubi.corridors import (
     calculate_edge_route_volumes,
     detect_gaps_and_score_edges,
@@ -172,7 +177,7 @@ def test_blocked_stages_name_their_owning_issue(tmp_path, config):
         assert results[stage].status == rp.DONE
     candidates = results["candidates"]
     assert candidates.status == rp.BLOCKED
-    assert "#39" in candidates.detail
+    assert candidates.detail == "upstream: edges (scripts/build_network.py)"
     assert results["routes"].status == rp.BLOCKED
     assert results["routes"].detail == "not on disk; build it with scripts/build_routes.py"
     assert results["edges"].status == rp.BLOCKED
@@ -250,7 +255,7 @@ def test_scores_and_corridors_run_once_edges_and_routes_exist(tmp_path, config):
 
     results = _by_stage(rp.run_pipeline(tmp_path, config))
 
-    for stage in ("volumes", "scores", "corridors"):
+    for stage in ("candidates", "volumes", "scores", "corridors"):
         assert results[stage].status == rp.DONE and results[stage].changed
     processed = tmp_path / "data" / "processed"
     edges = load_contract_table("edges", FIXTURES / "sample_edges.parquet")
@@ -267,6 +272,38 @@ def test_scores_and_corridors_run_once_edges_and_routes_exist(tmp_path, config):
     # A second run finds every table identical and rewrites nothing.
     rerun = _by_stage(rp.run_pipeline(tmp_path, config))
     assert not any(result.changed for result in rerun.values())
+
+
+@pytest.mark.parametrize(
+    ("candidate_n", "spacing_m", "population_only_selected"),
+    [(1, 1.0, 1), (2, 1.0, 2), (2, 5_000.0, 1)],
+)
+def test_candidate_stage_only_uses_processed_inputs(
+    tmp_path, config, candidate_n, spacing_m, population_only_selected
+):
+    for table in ("stations", "population", "edges"):
+        _place(tmp_path, f"sample_{table}.parquet", table)
+    config["station_scoring"].update(candidate_n=candidate_n, min_spacing_m=spacing_m)
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    assert (
+        rp.main(["--root", str(tmp_path), "--config", str(config_path), "--stage", "candidates"])
+        == 0
+    )
+    assert not (tmp_path / "data" / "raw").exists()
+    candidates = pd.read_parquet(tmp_path / "data" / "processed" / "station_candidates.parquet")
+    assert str(candidates["rank"].dtype) == "Int64"
+    StationCandidatesSchema.validate(candidates)
+    lane_aware = candidates.loc[candidates["scenario"] == "lane_aware"]
+    population_only = candidates.loc[candidates["scenario"] == "population_only"]
+    assert lane_aware["lane_connectivity"].notna().all()
+    assert (lane_aware["lane_connectivity"] > 0).any()
+    assert population_only["lane_connectivity"].isna().all()
+    assert population_only["rank"].dropna().sort_values().tolist() == list(
+        range(1, population_only_selected + 1)
+    )
+    assert population_only["rank"].isna().any()
 
 
 def test_main_exit_code_and_json_report(tmp_path, config):

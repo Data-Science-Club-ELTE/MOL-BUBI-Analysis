@@ -161,3 +161,31 @@ def select_proposed_stations(
     df["scenario"] = scenario
     cols = ["scenario", "cell_id", "population", "lane_connectivity", "score", "rank"]
     return df[cols]
+
+
+def build_station_candidates(
+    population: pd.DataFrame,
+    stations: pd.DataFrame,
+    edges: gpd.GeoDataFrame,
+    *,
+    min_population: float,
+    walk_coverage_threshold_m: float,
+    reach_m: float,
+    n_stations: int,
+    min_spacing_m: float,
+) -> pd.DataFrame:
+    """Score the same eligible cells under both siting strategies."""
+    candidates = filter_candidate_cells(
+        population, stations, walk_coverage_threshold_m, min_population
+    )
+    connectivity = compute_lane_connectivity(
+        candidates["cell_id"].tolist(), edges, stations, reach_m=reach_m
+    )
+    candidates["lane_connectivity"] = candidates["cell_id"].map(connectivity).astype(float)
+    return pd.concat(
+        [
+            select_proposed_stations(candidates, scenario, n_stations, min_spacing_m)
+            for scenario in ("lane_aware", "population_only")
+        ],
+        ignore_index=True,
+    )
