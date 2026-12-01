@@ -23,7 +23,7 @@ import pandas as pd
 import yaml
 
 from bubi.contracts.io import load_contract_table, save_contract_table
-from bubi.routing import build_graph, route_station_pairs
+from bubi.routing import DEFAULT_NO_LANE_PENALTY, build_graph, route_station_pairs
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = REPO_ROOT / "config" / "default_config.yaml"
@@ -36,10 +36,18 @@ def build_routes(
     trips: pd.DataFrame,
     *,
     alpha: float,
+    no_lane_penalty: float = DEFAULT_NO_LANE_PENALTY,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Route every trip pair and return the routes table with its report."""
-    graph = build_graph(edges, alpha=alpha)
-    return route_station_pairs(graph, trips, stations, alpha=alpha, edges=edges)
+    graph = build_graph(edges, alpha=alpha, no_lane_penalty=no_lane_penalty)
+    return route_station_pairs(
+        graph,
+        trips,
+        stations,
+        alpha=alpha,
+        edges=edges,
+        no_lane_penalty=no_lane_penalty,
+    )
 
 
 def write_routes(routes: pd.DataFrame, path: Path) -> None:
@@ -59,16 +67,23 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
-    alpha = float(config["network"]["uphill_penalty_alpha"])
+    network = config["network"]
+    alpha = float(network["uphill_penalty_alpha"])
+    no_lane_penalty = float(network.get("no_lane_penalty", DEFAULT_NO_LANE_PENALTY))
     processed = REPO_ROOT / config["paths"]["data_processed_dir"]
 
     edges = load_contract_table("edges", processed / "edges.parquet")
     stations = load_contract_table("stations", processed / "stations.parquet")
     trips = load_contract_table("trip_matrix", processed / "trip_matrix.parquet")
-    print(f"routing {len(trips):,} pairs with alpha={alpha:g} on {edges.shape[0]:,} directed edges")
+    print(
+        f"routing {len(trips):,} pairs with alpha={alpha:g}, "
+        f"no_lane_penalty={no_lane_penalty:g} on {edges.shape[0]:,} directed edges"
+    )
 
     started = time.perf_counter()
-    routes, report = build_routes(edges, stations, trips, alpha=alpha)
+    routes, report = build_routes(
+        edges, stations, trips, alpha=alpha, no_lane_penalty=no_lane_penalty
+    )
     elapsed = time.perf_counter() - started
     write_routes(routes, processed / "routes.parquet")
 

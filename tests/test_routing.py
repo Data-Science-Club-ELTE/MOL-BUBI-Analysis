@@ -2,6 +2,7 @@
 
 import json
 
+import geopandas as gpd
 import networkx as nx
 import pandas as pd
 import pytest
@@ -409,8 +410,77 @@ def test_build_graph_sets_correct_weights(sample_edges):
     graph = build_graph(sample_edges, alpha=3.0)
 
     for u, v, key, data in graph.edges(keys=True, data=True):
-        expected = compute_edge_weight(data["length_m"], data["grade"], alpha=3.0)
+        expected = compute_edge_weight(
+            data["length_m"],
+            data["grade"],
+            alpha=3.0,
+            has_dedicated_lane=data["has_dedicated_lane"],
+        )
         assert data["weight"] == expected, f"edge {u}-{v}-{key}"
+
+
+def _parallel_lane_graph(
+    car_length_m: float,
+    lane_length_m: float,
+    lane_grade: float = 0.0,
+    no_lane_penalty: float = 0.05,
+) -> nx.MultiDiGraph:
+    edges = gpd.GeoDataFrame(
+        {
+            "edge_id": ["A-B-0", "A-B-1"],
+            "length_m": [car_length_m, lane_length_m],
+            "grade": [0.0, lane_grade],
+            "has_dedicated_lane": [False, True],
+        }
+    )
+    return build_graph(edges, no_lane_penalty=no_lane_penalty)
+
+
+def _route_ab(graph: nx.MultiDiGraph) -> str:
+    routes, _ = route_station_pairs(
+        graph,
+        _trips(("A", "B", 1.0)),
+        _station_df("A", "B"),
+    )
+    return routes.iloc[0]["edges"]
+
+
+@pytest.mark.parametrize(
+    ("lane_length_m", "no_lane_penalty", "expected_edge"),
+    [
+        (301.4, 0.05, "A-B-1"),
+        (310.0, 0.05, "A-B-0"),
+        (301.4, 0.02, "A-B-0"),
+    ],
+)
+def test_parallel_lane_preference_is_limited_by_the_configured_tolerance(
+    lane_length_m: float, no_lane_penalty: float, expected_edge: str
+):
+    graph = _parallel_lane_graph(292.1, lane_length_m, no_lane_penalty=no_lane_penalty)
+
+    assert _route_ab(graph) == _route_edges(expected_edge)
+
+
+def test_steep_parallel_lane_does_not_override_the_uphill_penalty():
+    graph = _parallel_lane_graph(292.1, 301.4, lane_grade=0.1)
+
+    assert _route_ab(graph) == _route_edges("A-B-0")
+
+
+def test_no_lane_penalty_preserves_shortest_path_when_all_routes_are_car_edges():
+    edges = gpd.GeoDataFrame(
+        {
+            "edge_id": ["A-B-0", "A-C-0", "C-B-0"],
+            "length_m": [201.0, 90.0, 100.0],
+            "grade": [0.0, 0.0, 0.0],
+            "has_dedicated_lane": [False, False, False],
+        }
+    )
+    graph = build_graph(edges)
+    baseline_graph = build_graph(edges, no_lane_penalty=0.0)
+
+    assert _route_ab(graph) == _route_edges("A-C-0", "C-B-0")
+    assert _route_ab(graph) == _route_ab(baseline_graph)
 
 
 # --- robustness: disconnected graph (task.md criterion 1) -----------------------------------
@@ -561,12 +631,12 @@ def test_build_graph_applies_bridge_interpolation():
     # Bridge edge should have grade=0 (interpolated from -0.15)
     bridge_data = graph["n1"]["n2"][0]
     assert bridge_data["grade"] == 0.0
-    assert bridge_data["weight"] == compute_edge_weight(100.0, 0.0, 3.0)
+    assert bridge_data["weight"] == compute_edge_weight(100.0, 0.0, 3.0, has_dedicated_lane=False)
 
     # Normal edge keeps its grade
     normal_data = graph["n2"]["n3"][0]
     assert normal_data["grade"] == 0.05
-    assert normal_data["weight"] == compute_edge_weight(100.0, 0.05, 3.0)
+    assert normal_data["weight"] == compute_edge_weight(100.0, 0.05, 3.0, has_dedicated_lane=False)
 
 
 # --- robustness: parallel edges deterministic (task.md criterion 3) -------------------------

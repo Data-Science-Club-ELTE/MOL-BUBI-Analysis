@@ -51,7 +51,7 @@ This document describes the design of an interactive map tool that uses demand f
 | # | Decision |
 | --- | --- |
 | D1 | Trips and routes are generated **synthetically**; real trip and GPS data replaces the synthetic layers if and when it arrives. |
-| D2 | Synthetic routing favors **flat and downhill** roads and **ignores traffic and existing bike infrastructure**. |
+| D2 | Synthetic routing favors **flat and downhill** roads, applies a configurable 5% relative cost penalty to edges without a dedicated bike lane, and **ignores traffic**. |
 | D3 | A road direction counts as covered if it has **any** dedicated bike lane **in that direction**; coverage is judged per direction. The target is directions with high use and **no** lane. |
 | D4 | New stations are recommended from **existing bike lanes and population density**, not from trip demand. |
 | D5 | Synthetic trips, routes, and corridor rankings are an **algorithm demonstration**, labelled as such, never evidence of real cyclist behavior. Station recommendations are designed to use real inputs (stations, OSM lanes, population); at this revision only the station snapshot is real (§3.1). |
@@ -68,7 +68,7 @@ Decisions recorded since the first draft, now fixed by code and configuration:
 | --- | --- |
 | D12 | The data contract is **frozen in code** as Pandera schemas in `src/bubi/contracts/schemas.py` and explained in `docs/data_dictionary.md`. Changing it is a recorded design decision, not an ad-hoc edit. |
 | D13 | Stations come from the **`bicycle-rental`** snapshot of BKK Futár (BKK's real-time data API). Only fixed docking stations are kept: records with `type == "virtual"`, which is also exactly the set whose style icon is not `vehicle-rental/mol-bubi-floating`. Free-floating bikes are vehicles, not stations, and are excluded. The 18 October 2026 snapshot yields **704** fixed stations. |
-| D14 | Tunable parameters live in `config/default_config.yaml`. Defaults at this revision: random seed 42; EPSG:4326 for exchange and EPSG:23700 (Hungarian national grid) for measurement; H3 (a hexagonal spatial index) resolution 9; uphill penalty α = 3.0; walking-coverage threshold 350 m; gravity scaling k = 0.05 and decay β = 0.0006666667 m⁻¹; candidate population floor 100; N = 10 proposed stations; minimum spacing 400 m; lane reach R = 400 m. |
+| D14 | Tunable parameters live in `config/default_config.yaml`. Defaults at this revision: random seed 42; EPSG:4326 for exchange and EPSG:23700 (Hungarian national grid) for measurement; H3 (a hexagonal spatial index) resolution 9; uphill penalty α = 3.0; no-lane routing penalty 5%; walking-coverage threshold 350 m; gravity scaling k = 0.05 and decay β = 0.0006666667 m⁻¹; candidate population floor 100; N = 10 proposed stations; minimum spacing 400 m; lane reach R = 400 m. |
 | D15 | While the walking-network and routing layers do not exist, distance filters use **straight-line distance** in EPSG:23700. This is a documented lower bound on walking or network distance, not a substitute, and it is labelled wherever it affects a recommendation. |
 | D16 | The gravity model emits **deterministic expected trip counts**; no sampling is performed, so the random seed is currently unused. Exponential distance decay is implemented; the power-law alternative listed in config is not. |
 | D17 | The pipeline is a Python package under `src/bubi/`, installed with `uv`, validated with Pandera, tested with pytest, and linted/formatted with ruff. CI runs on GitHub Actions. |
@@ -194,13 +194,13 @@ The written data contract remains the most important decision. It is deliberatel
 | --- | --- |
 | Project | name `mol-bubi-recommender`, version 0.1.0, random seed 42 |
 | Spatial | exchange CRS EPSG:4326, analysis CRS EPSG:23700, H3 resolution 9, study bounding box `[18.92, 47.35, 19.33, 47.61]` (min lon, min lat, max lon, max lat) |
-| Network | frozen graph label `budapest_osm_2026w1`, `bike` street network, `walk` walking network, digital elevation model (DEM) source `copernicus_glo30_2021` (Copernicus DEM GLO-30, `docs/decisions/dem_source.md`), uphill penalty α = 3.0 |
+| Network | frozen graph label `budapest_osm_2026w1`, `bike` street network, `walk` walking network, digital elevation model (DEM) source `copernicus_glo30_2021` (Copernicus DEM GLO-30, `docs/decisions/dem_source.md`), uphill penalty α = 3.0, no-lane penalty = 0.05 |
 | Demand | population source label `worldpop_2026_100m`, population floor 100 per cell, k = 0.05, exponential decay, β = 0.0015 |
 | Station scoring | walk threshold 350 m, N = 10, minimum spacing 400 m, lane reach R = 400 m |
 | Scenarios | the three scenario names and their siting rules |
 | Paths | raw, processed, fixtures, and export directories |
 
-Two caveats, both important for reproducibility: no code reads this file yet (defaults in function signatures currently match it), and the graph, DEM, and population labels describe intended sources, not verified artifacts. Wiring the config into modules is an open item (§14).
+`scripts/build_routes.py` reads the routing parameters from this file. The graph, DEM, and population labels still describe intended sources, not verified artifacts.
 
 ### 5.4 Real data
 
@@ -254,25 +254,24 @@ Edges are the unit of coverage. OSMnx merges road pieces between intersections, 
 
 Two limitations are explicit in the spec and in the signatures: distance is Euclidean rather than network distance, and the model returns deterministic expected values, so `random_seed` is currently ignored. Power-law decay is listed in config but not implemented. Property tests cover total demand, symmetry, absence of self-trips, distance decay, and demand growth (`tests/test_gravity.py`).
 
-### 6.4 Synthetic route engine (partial)
+### 6.4 Synthetic route engine (implemented)
 
-`routing/router.py` implements only the edge-cost function, which is tested:
+`routing/router.py` finds shortest paths on the directed graph. Its per-edge weight is
+`length_m × (1 + α × max(0, grade))`, multiplied by `1 + p` when that directed edge has no
+dedicated bike lane. The defaults are α = 3.0 and `p = 0.05` (5%). The slope cost is applied
+before the lane preference, so a sufficiently steep lane still loses. When every alternative
+uses edges without a dedicated lane, the uniform multiplier preserves their shortest-path
+ordering.
 
-`cost = length_m × (1 + α · max(0, grade))`, with α = 3.0.
-
-Flat and downhill edges receive no penalty; uphill edges do. The path search itself (`route_station_pairs`) raises `NotImplementedError`. The agreed design remains:
-
-- For each unique station pair, compute a route on the directed street graph and weight it by trip count.
+- For each station pair, compute a route on the directed street graph and weight it by `trip_count`.
 - Grade is signed; the reverse direction of an edge uses the negated grade.
-- Elevation along bridge and tunnel ways is interpolated between their end nodes, so river or ground level does not create false slopes.
-- Traffic and existing bike-lane presence are **not** inputs (D2).
+- Bridge and tunnel edges are treated as flat to avoid false DEM slopes.
+- Traffic is not modelled (D2).
 - Routing runs locally on the OSMnx graph; no external routing API is used (D7).
-- Routes are cached by station pair and the cache is shared across scenarios, so only pairs involving new stations are computed.
-- Identical routes (same scenario, station pair, route type, and edge list) are merged by summing `trip_count`.
-- The run reports the number of unroutable pairs and the trips dropped.
+- Routes can be cached by node pair and the cache shared across scenarios.
+- Identical route rows are merged by summing `trip_count`.
+- The run reports unroutable pairs, dropped trips, and missing-grade edges.
 - Output follows the `routes` schema with `route_type = synthetic`.
-
-A DEM source is named in config, but the graph, grade attributes, bridge/tunnel interpolation, cache, and report are all unimplemented.
 
 ### 6.5 Bike-lane gap detection and corridor ranking (implemented)
 
@@ -536,7 +535,7 @@ Built-in boundaries of what the results can claim; each is documented in the met
 | Synthetic trips, routes, and corridor rankings do not reflect real cyclist behavior | Labelled demonstration only (D5) |
 | Demand is population-only, with no time-of-day, seasonal, or land-use effects | Gravity model by design (D8); revisit when real data arrives |
 | Demand is deterministic and uses straight-line distance, not routed distance | Stated in the generator spec; swap in routed length and sampling later if justified |
-| Slope-only routing ignores traffic and lane preference | Deliberate simplification (D2); not yet implemented |
+| Synthetic routing does not model traffic or actual cyclist route choice | Traffic is omitted by design; the 5% lane preference is a routing assumption, not a rider-behaviour estimate (D2, D5) |
 | Walking coverage, catchments, and spacing currently use straight-line distance | Explicit lower bound (D15); replace with network distance |
 | Only fixed docking stations are modelled; free-floating bikes are excluded | Station definition follows BKK's `virtual` record type (D13); may not match actual bike availability |
 | Scenario differences partly reflect the demand model's assumptions | Presented as a scenario comparison, not a forecast |

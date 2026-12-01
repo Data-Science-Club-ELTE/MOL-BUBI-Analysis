@@ -8,11 +8,19 @@
 ## 1. Objective
 
 1. Compute shortest paths between station pairs using Dijkstra on the directed OSM street graph.
-2. Apply uphill grade penalty:
-   $$\text{cost} = \text{length} \times (1 + \alpha \cdot \max(0, \text{grade}))$$
-   - Downhill and flat edges receive zero penalty.
-   - Interpolate elevation along bridges and tunnels between endpoints so river/ground level doesn't produce artificial slopes.
-   - Ignore traffic and bike infrastructure (Decision D2).
+2. Weight each directed edge for slope and lane availability:
+   $$\text{cost} = \text{length} \times (1 + \alpha \cdot \max(0, \text{grade})) \times
+   \begin{cases}
+   1, & \text{if a dedicated lane is present} \\
+   1 + p, & \text{otherwise}
+   \end{cases}$$
+   - `alpha` defaults to 3.0; downhill and flat edges receive no uphill penalty.
+   - `p` is configurable as `network.no_lane_penalty` and defaults to 0.05 (5%).
+     Since the same multiplier applies to every no-lane edge, it does not change the
+     shortest-path ordering when all alternatives have no dedicated lane.
+   - The uphill penalty applies before the lane preference, so a steep lane can still lose.
+   - Bridge and tunnel edges are treated as flat to avoid artificial DEM slopes.
+   - Traffic is not modelled (Decision D2).
 3. Maintain a **shared route cache** across scenarios (only new station pairs computed).
 4. Merge identical routes by summing `trip_count`.
 5. Log unroutable pairs and dropped trips.
