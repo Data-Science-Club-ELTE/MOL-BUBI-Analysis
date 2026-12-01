@@ -6,12 +6,33 @@ import numbers
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+import geopandas as gpd
+import h3
 import numpy as np
 import pandas as pd
+from pyproj import Transformer
 
-from bubi.contracts.schemas import CorridorsSchema, EdgeScoresSchema
+from bubi.contracts.schemas import (
+    CorridorsSchema,
+    EdgeScoresSchema,
+    EdgesSchema,
+    PopulationSchema,
+    RoutesSchema,
+    StationCandidatesSchema,
+    StationsSchema,
+    TripMatrixSchema,
+)
+from bubi.corridors import (
+    calculate_edge_route_volumes,
+    detect_gaps_and_score_edges,
+    merge_edges_into_corridors,
+)
+from bubi.demand import generate_synthetic_trips
+from bubi.routing import build_graph, route_station_pairs
+from bubi.routing.snapping import ANALYSIS_CRS, EXCHANGE_CRS
 
 SCENARIOS = ("baseline", "lane_aware", "population_only")
+_TO_METRES = Transformer.from_crs(EXCHANGE_CRS, ANALYSIS_CRS, always_xy=True)
 
 # Top-k cut-off proposed in docs/evaluation_metrics.md section 5.
 DEFAULT_TOP_K = 10
@@ -47,12 +68,125 @@ class ScenarioComparabilityError(ValueError):
     """Raised when scenario runs used different parameters and cannot be compared."""
 
 
-def run_all_scenarios(config: dict[str, Any]) -> dict[str, Any]:
-    """Execute pipeline for baseline, lane_aware, and population_only scenarios.
+def _validate_scenario_config(config: Mapping[str, Any]) -> None:
+    scenarios = config["scenarios"]
+    active = scenarios["active"]
+    if len(active) != len(SCENARIOS) or set(active) != set(SCENARIOS):
+        raise ValueError("scenarios.active must contain baseline, lane_aware and population_only")
+    for scenario in SCENARIOS:
+        overrides = set(scenarios.get(scenario, {})) - {"description", "siting_rule"}
+        if overrides:
+            raise ScenarioComparabilityError(
+                f"scenarios.{scenario} must use shared settings; unexpected keys: "
+                f"{', '.join(sorted(overrides))}"
+            )
 
-    Ensures identical parameters (seed, N, walk distance, decay beta).
+
+def _scenario_station_sets(
+    stations: pd.DataFrame,
+    candidates: pd.DataFrame,
+    n: int,
+    spacing_m: float,
+) -> dict[str, pd.DataFrame]:
+    if isinstance(n, bool) or not isinstance(n, numbers.Integral) or n < 0:
+        raise ValueError("station_scoring.candidate_n must be a non-negative integer")
+    if not isinstance(spacing_m, numbers.Real) or not math.isfinite(spacing_m) or spacing_m < 0:
+        raise ValueError("station_scoring.min_spacing_m must be a finite non-negative distance")
+
+    stations = StationsSchema.validate(stations)
+    if stations.empty:
+        raise ValueError("stations must include at least one existing station")
+    candidates = StationCandidatesSchema.validate(candidates)
+    if candidates.duplicated(["scenario", "cell_id"]).any():
+        raise ValueError("station_candidates must have one row per (scenario, cell_id)")
+    ranked = candidates.dropna(subset=["rank"]).sort_values("rank")
+    if ranked.duplicated(["scenario", "rank"]).any():
+        raise ValueError("station_candidates must have unique selection ranks within each scenario")
+
+    station_sets = {}
+    for scenario in SCENARIOS:
+        cells = ranked.loc[ranked["scenario"] == scenario, "cell_id"].head(n).sort_values()
+        proposed_rows = []
+        for cell in cells:
+            if not h3.is_valid_cell(cell):
+                raise ValueError(f"{scenario}: invalid H3 candidate cell {cell!r}")
+            lat, lon = h3.cell_to_latlng(cell)
+            proposed_rows.append((f"new:{cell}", f"Proposed station {cell}", lat, lon))
+        proposed = pd.DataFrame(proposed_rows, columns=["station_id", "name", "lat", "lon"])
+        if len(proposed) > 1:
+            x, y = _TO_METRES.transform(proposed["lon"].to_numpy(), proposed["lat"].to_numpy())
+            i, j = np.triu_indices(len(proposed), k=1)
+            if (np.hypot(x[i] - x[j], y[i] - y[j]) < spacing_m).any():
+                raise ValueError(
+                    f"{scenario}: proposed stations violate the configured {spacing_m:g} m "
+                    "minimum spacing; regenerate station_candidates with the shared config"
+                )
+        station_sets[scenario] = StationsSchema.validate(
+            pd.concat([stations, proposed], ignore_index=True)
+        )
+    return station_sets
+
+
+def _normalize_route_edges(path: str | list[str]) -> str | list[str]:
+    """Convert legacy comma-separated router output to contract JSON arrays."""
+    if isinstance(path, str) and not path.startswith("["):
+        return json.dumps(path.split(",") if path else [])
+    return path
+
+
+def run_all_scenarios(
+    config: Mapping[str, Any],
+    *,
+    stations: pd.DataFrame,
+    station_candidates: pd.DataFrame,
+    population: pd.DataFrame,
+    edges: gpd.GeoDataFrame,
+) -> dict[str, pd.DataFrame]:
+    """Run demand, routing, and scoring for all three station sets with shared parameters.
+
+    Return trip_matrix, routes, edge_scores, and corridors, each with a scenario column.
     """
-    raise NotImplementedError("Scenario runner not implemented yet.")
+    _validate_scenario_config(config)
+    params = scenario_run_params_from_config(config)
+    station_sets = _scenario_station_sets(
+        stations, station_candidates, params["candidate_n"], params["min_spacing_m"]
+    )
+    population = PopulationSchema.validate(population)
+    edges = EdgesSchema.validate(edges)
+    k_scaling = config["demand"]["gravity_scaling_k"]
+    alpha = config["network"]["uphill_penalty_alpha"]
+    graph = build_graph(edges, alpha=alpha)
+    route_cache: dict[tuple[str, str], list[str]] = {}
+    trip_tables = []
+    route_tables = []
+    for scenario, scenario_stations in station_sets.items():
+        trips = TripMatrixSchema.validate(
+            generate_synthetic_trips(
+                scenario_stations,
+                population,
+                scenario=scenario,
+                k_scaling=k_scaling,
+                beta_decay=params["gravity_beta"],
+                random_seed=params["random_seed"],
+                walk_threshold_m=params["walk_coverage_threshold_m"],
+            )
+        )
+        routes, _ = route_station_pairs(
+            graph, trips, scenario_stations, alpha=alpha, route_cache=route_cache, edges=edges
+        )
+        trip_tables.append(trips)
+        routes = routes.assign(edges=routes["edges"].map(_normalize_route_edges))
+        route_tables.append(RoutesSchema.validate(routes))
+
+    routes = pd.concat(route_tables, ignore_index=True)
+    volumes = calculate_edge_route_volumes(routes)
+    scores = detect_gaps_and_score_edges(edges, volumes)
+    return {
+        "trip_matrix": pd.concat(trip_tables, ignore_index=True),
+        "routes": routes,
+        "edge_scores": scores,
+        "corridors": merge_edges_into_corridors(edges, scores),
+    }
 
 
 def scenario_run_params_from_config(config: Mapping[str, Any]) -> dict[str, Any]:

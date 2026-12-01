@@ -2,13 +2,10 @@
 
 from pathlib import Path
 
-import pytest
-
 from bubi.contracts.schemas import StationsSchema
 from bubi.ingestion import ingest_futar_stations
 from bubi.profiling import profile_dataset
 from bubi.routing import compute_edge_weight
-from bubi.scenarios import run_all_scenarios
 
 
 def test_routing_edge_weight():
@@ -33,8 +30,3 @@ def test_profiling_stub(sample_stations):
 def test_ingestion_interface_returns_stations_table(fixtures_dir: Path):
     df = ingest_futar_stations(raw_path=fixtures_dir / "futar_bicycle_rental_sample.json")
     StationsSchema.validate(df)
-
-
-def test_module_stubs_raise_not_implemented():
-    with pytest.raises(NotImplementedError):
-        run_all_scenarios({})
