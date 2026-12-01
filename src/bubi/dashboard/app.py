@@ -452,10 +452,6 @@ def _dot_swatch(color: str) -> str:
     )
 
 
-def _hexagon_swatch(color: str) -> str:
-    return f'<span style="color:{color};font-size:15px;vertical-align:middle">&#11042;</span>'
-
-
 def _area_swatch(color: str) -> str:
     return (
         f'<span style="display:inline-block;width:14px;height:10px;background:{color}66;'
@@ -748,12 +744,12 @@ def build_map(
                 if center is None:
                     skipped += 1
                     continue
-                folium.RegularPolygonMarker(
+                folium.CircleMarker(
                     location=center,
-                    number_of_sides=6,
-                    radius=9,
+                    radius=8,
                     color="#ffffff",
                     weight=1.5,
+                    fill=True,
                     fill_color=PROPOSED_COLOR,
                     fill_opacity=0.95,
                     tooltip=(
@@ -762,7 +758,7 @@ def build_map(
                     ),
                 ).add_to(layer)
             layer.add_to(fmap)
-            legend.append((_hexagon_swatch(PROPOSED_COLOR), "Proposed station (H3 cell centre)"))
+            legend.append((_dot_swatch(PROPOSED_COLOR), "Proposed station (H3 cell centre)"))
             if skipped:
                 notes.append(
                     f"{skipped} proposed station(s) have an invalid H3 id and are not drawn."

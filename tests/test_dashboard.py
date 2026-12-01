@@ -385,7 +385,14 @@ def test_proposed_stations_sit_on_the_h3_cell_centre(fixtures_dir: Path):
     data = load_dashboard_data(fixtures_dir)
     fmap, _ = build_map(data, replace(ALL_LAYERS, scenario="lane_aware"))
 
-    markers = [c for c in all_children(fmap) if isinstance(c, folium.RegularPolygonMarker)]
+    layer = next(
+        child
+        for child in fmap._children.values()
+        if getattr(child, "layer_name", None) == "Proposed stations"
+    )
+    markers = [
+        child for child in layer._children.values() if isinstance(child, folium.CircleMarker)
+    ]
     expected = {
         h3.cell_to_latlng(cell) for cell in proposed_stations(data, "lane_aware")["cell_id"]
     }
@@ -395,6 +402,8 @@ def test_proposed_stations_sit_on_the_h3_cell_centre(fixtures_dir: Path):
         assert any(
             math.isclose(lat, e_lat) and math.isclose(lon, e_lon) for e_lat, e_lon in expected
         )
+    assert not any(isinstance(c, folium.RegularPolygonMarker) for c in all_children(fmap))
+    assert "leaflet-dvf" not in fmap.get_root().render()
 
 
 def test_map_opens_on_every_station_and_edge(fixtures_dir: Path):
