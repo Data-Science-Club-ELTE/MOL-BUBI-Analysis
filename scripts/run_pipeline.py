@@ -47,6 +47,7 @@ from bubi.demand import generate_synthetic_trips
 from bubi.ingestion import ingest_futar_stations
 from bubi.ingestion.futar_snapshot import IngestionError
 from bubi.population.grid import aggregate_population_to_h3
+from bubi.routing.performance import default_workers
 from bubi.scenarios import build_scenario_comparison_view, run_all_scenarios
 from bubi.stations import build_station_candidates
 
@@ -181,6 +182,7 @@ def _run_scenarios(inputs: list[Path], config: dict) -> dict[str, pd.DataFrame]:
         station_candidates=load_contract_table("station_candidates", candidates_path),
         population=load_contract_table("population", population_path),
         edges=load_contract_table("edges", edges_path),
+        workers=default_workers(),
     )
     outputs = {_scenario_output(name): tables[name] for name in SCENARIO_TABLES}
     outputs[SCENARIO_COMPARISON] = build_scenario_comparison_view(
