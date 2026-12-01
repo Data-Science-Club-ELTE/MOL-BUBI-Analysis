@@ -171,6 +171,32 @@ def test_station_missing_from_the_snapping_result_is_reported():
     assert report.pairs["reason"].tolist() == [STATION_UNKNOWN]
 
 
+def test_unroutable_report_reuses_routed_pairs():
+    """Given the router's routed pairs, the report never walks the graph again."""
+    graph = _weighted_graph()  # A -> B exists, B -> A does not
+    snapped = pd.DataFrame(
+        {
+            "station_id": ["A", "B"],
+            "node_id": ["A", "B"],
+            "distance_m": [0.0, 0.0],
+            "too_far": [False, False],
+        }
+    )
+    trips = _trips(("A", "B", 4.0), ("B", "A", 6.0))
+
+    def _fail(*_args, **_kwargs):
+        raise AssertionError("descendants() must not run when routed pairs are given")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(router_module.nx, "descendants", _fail)
+        report = unroutable_report(graph, trips, snapped, routed_pairs={("A", "B")})
+
+    assert report.total_pairs == 2
+    assert report.unroutable_pairs == 1
+    assert report.dropped_trips == 6.0
+    assert report.pairs["reason"].tolist() == [NO_PATH]
+
+
 # --- route_station_pairs (issue #36) --------------------------------------------------------
 
 
@@ -339,6 +365,50 @@ def test_grouped_routing_matches_per_pair_on_a_tied_grid(monkeypatch):
     pd.testing.assert_frame_equal(grouped, per_pair)
     assert grouped_report["pairs_computed"] == per_pair_report["pairs_computed"]
     assert grouped_report["pairs_cached"] == per_pair_report["pairs_cached"]
+
+
+def test_worker_processes_match_serial_routing(monkeypatch):
+    """Routing with several worker processes returns exactly the serial table."""
+    side = 5
+    graph = nx.MultiDiGraph()
+    for row in range(side):
+        for col in range(side):
+            node = f"n{row}{col}"
+            if col + 1 < side:
+                east = f"n{row}{col + 1}"
+                graph.add_edge(node, east, key=0, length_m=100.0, grade=0.0)
+                graph.add_edge(east, node, key=0, length_m=100.0, grade=0.0)
+            if row + 1 < side:
+                south = f"n{row + 1}{col}"
+                graph.add_edge(node, south, key=0, length_m=100.0, grade=0.0)
+                graph.add_edge(south, node, key=0, length_m=100.0, grade=0.0)
+
+    stations = _station_df(*[f"n{row}{col}" for row in range(side) for col in range(side)])
+    trips = _trips(*[(f"n{row}{col}", "n00", 1.0) for row in range(side) for col in range(side)])
+
+    monkeypatch.setattr(router_module, "MIN_GROUPED_TARGETS", 2)
+    serial, serial_report = route_station_pairs(graph, trips, stations, alpha=3.0)
+    parallel, parallel_report = route_station_pairs(graph, trips, stations, alpha=3.0, workers=2)
+
+    assert len(parallel) > 0
+    pd.testing.assert_frame_equal(serial, parallel)
+    assert parallel_report["pairs_computed"] == serial_report["pairs_computed"]
+    assert parallel_report["workers"] == 2
+
+
+def test_progress_callback_reports_every_source():
+    """The progress callback ends on (sources, sources), serial and parallel alike."""
+    graph = _weighted_graph()
+    stations = _station_df("A", "B", "C")
+    trips = _trips(("A", "B", 1.0), ("B", "C", 1.0), ("C", "A", 1.0))
+
+    calls: list[tuple[int, int]] = []
+    route_station_pairs(
+        graph, trips, stations, alpha=3.0, progress=lambda d, t: calls.append((d, t))
+    )
+
+    assert calls[-1] == (3, 3)
+    assert [done for done, _total in calls] == [1, 2, 3]
 
 
 def test_identical_routes_merged_by_summing_trip_count():

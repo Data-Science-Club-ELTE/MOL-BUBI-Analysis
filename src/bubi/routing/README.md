@@ -21,9 +21,10 @@
    - The uphill penalty applies before the lane preference, so a steep lane can still lose.
    - Bridge and tunnel edges are treated as flat to avoid artificial DEM slopes.
    - Traffic is not modelled (Decision D2).
-3. Maintain a **shared route cache** across scenarios (only new station pairs computed).
-4. Merge identical routes by summing `trip_count`.
-5. Log unroutable pairs and dropped trips.
+3. Route sources in parallel worker processes, so one build uses every CPU core.
+4. Maintain a **shared route cache** across scenarios (only new station pairs computed).
+5. Merge identical routes by summing `trip_count`.
+6. Log unroutable pairs and dropped trips.
 
 ---
 
@@ -39,13 +40,39 @@ Parquet file saved to `data/processed/routes.parquet` (tested against `tests/fix
 Build it with the standalone command, not as a `run-pipeline` stage:
 
 ```bash
-make routes          # or: .venv/bin/python scripts/build_routes.py
+make routes                              # one worker process per CPU core
+make routes ROUTES_ARGS="--workers 2"    # cap the parallelism
 ```
 
 The baseline matrix has 126,380 station pairs. The router groups them by origin, so one Dijkstra
-serves every destination of a source. A 20-origin sample on the 2026-11-27 freeze projects the full
-build at roughly 15 minutes. `#77` measures the real cost. `run_pipeline.py` only validates the
-table and runs the stages that consume it.
+serves every destination of a source, and it hands whole sources to the worker processes. Splitting
+by pair instead would repeat a Dijkstra per destination. Routing is pure Python in NetworkX, so
+worker processes, not threads, are what spread it over cores; on Linux the workers inherit the graph
+copy-on-write, so no worker pays to load it.
+
+The default worker count is read from the machine, never hard-coded: ``os.process_cpu_count()`` gives
+the cores this process may actually use, CPU affinity and cgroup quotas included, so a four-core
+laptop runs four workers and an eight-core one runs eight.
+
+The unroutable report reuses what routing proved. It takes the routed node pairs and marks only the
+remainder as `no_path`, instead of walking the graph once more per source; that second walk alone
+cost 228 s on the full matrix. A full build of the 2026-11-27 freeze takes about 240 s on six cores,
+or 178 s with the laptop on its performance power profile; the previous single-process build took
+about 880 s on the same machine. Output rows do not depend on the worker count: the six-worker build
+wrote a table identical to the single-process one.
+
+Station snapping reads node positions in one vectorised pass over the edges (5 s instead of 10 s on
+the frozen table), which matters because it runs before the workers start. Graph construction is
+still a Python loop over 744k edges, about 5 s, and it is the last fixed cost around routing.
+
+Progress prints to stderr as a percentage of sources finished:
+
+```
+routing 126,380 pairs with alpha=3, no_lane_penalty=0.05 on 744,298 directed edges using 6 worker process(es)
+  routing  41.0% (146/356 sources, 101 s)
+```
+
+`run_pipeline.py` only validates the table and runs the stages that consume it.
 
 | Field | Type | Description |
 |---|---|---|
