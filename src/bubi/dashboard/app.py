@@ -137,9 +137,9 @@ class Settings:
 # ---------------------------------------------------------------- data access
 
 
-@st.cache_data(show_spinner="Loading data tables…")
+@st.cache_resource(show_spinner="Loading data tables…")
 def _cached_load(data_dir_override: str | None, files_changed_at: float) -> DashboardData:
-    """Cached per data folder; ``files_changed_at`` makes the cache reload after data changes."""
+    """Shared, read-only tables; ``files_changed_at`` reloads them after data changes."""
     return load_dashboard_data()
 
 
@@ -238,37 +238,37 @@ def shift_right(lines: np.ndarray, distance: float) -> np.ndarray:
 
 
 def lane_status_geojson(edges: gpd.GeoDataFrame | None) -> str:
-    """Every directed edge as GeoJSON text, grouped by lane status.
+    """Every directed edge with a dedicated lane as GeoJSON text.
 
-    The result is a FeatureCollection with at most two features: ``{"lane": "yes"}`` holds
-    every direction that has a dedicated lane and ``{"lane": "no"}`` every direction that
-    has none, each as one MultiLineString. Two features instead of one per edge keep the
-    page small and let the browser draw the whole city at once.
+    The result is a FeatureCollection with one ``{"lane": "yes"}`` feature holding a
+    MultiLineString of all lane directions. Directions without a lane are omitted. One
+    feature instead of one per edge keeps the page small and lets the browser draw the
+    whole city at once.
 
     Each edge (a LineString) is moved ``LANE_OFFSET_M`` to the right of travel so both
     directions of a street stay visible, simplified to ``SIMPLIFY_M`` and rounded to
     about 1 m.
     """
-    features = []
-    if edges is not None and not edges.empty:
-        source = gpd.GeoSeries(edges.geometry.values, crs=edges.crs or "EPSG:4326")
-        simplified = source.to_crs(METRIC_CRS).simplify(SIMPLIFY_M)
-        shifted = shift_right(simplified.to_numpy(), LANE_OFFSET_M)
-        lines = (
-            gpd.GeoSeries(shifted, crs=METRIC_CRS)
-            .to_crs("EPSG:4326")
-            .set_precision(COORD_PRECISION, mode="pointwise")
-            .to_numpy()
-        )
-        has_lane = edges["has_dedicated_lane"].to_numpy(dtype=bool)
-        for lane, mask in (("yes", has_lane), ("no", ~has_lane)):
-            if not mask.any():
-                continue
-            geometry = shapely.to_geojson(shapely.multilinestrings(lines[mask]))
-            features.append(
-                f'{{"type":"Feature","properties":{{"lane":"{lane}"}},"geometry":{geometry}}}'
-            )
-    return '{"type":"FeatureCollection","features":[' + ",".join(features) + "]}"
+    if edges is None or edges.empty:
+        return '{"type":"FeatureCollection","features":[]}'
+    has_lane = edges["has_dedicated_lane"].to_numpy(dtype=bool)
+    if not has_lane.any():
+        return '{"type":"FeatureCollection","features":[]}'
+    source = gpd.GeoSeries(edges.geometry.values[has_lane], crs=edges.crs or "EPSG:4326")
+    simplified = source.to_crs(METRIC_CRS).simplify(SIMPLIFY_M)
+    shifted = shift_right(simplified.to_numpy(), LANE_OFFSET_M)
+    lines = (
+        gpd.GeoSeries(shifted, crs=METRIC_CRS)
+        .to_crs("EPSG:4326")
+        .set_precision(COORD_PRECISION, mode="pointwise")
+        .to_numpy()
+    )
+    geometry = shapely.to_geojson(shapely.multilinestrings(lines))
+    return (
+        '{"type":"FeatureCollection","features":['
+        f'{{"type":"Feature","properties":{{"lane":"yes"}},"geometry":{geometry}}}'
+        "]}"
+    )
 
 
 @dataclass
@@ -450,10 +450,6 @@ def _dot_swatch(color: str) -> str:
         f"background:{color};border:1.5px solid #fff;box-shadow:0 0 0 1px {color};"
         'vertical-align:middle"></span>'
     )
-
-
-def _hexagon_swatch(color: str) -> str:
-    return f'<span style="color:{color};font-size:15px;vertical-align:middle">&#11042;</span>'
 
 
 def _area_swatch(color: str) -> str:
@@ -669,9 +665,6 @@ def build_map(
         geojson = lane_geojson if lane_geojson is not None else lane_status_geojson(edges)
         fmap.add_child(LaneStatusLayer(geojson))
         legend.append((_line_swatch(LANE_COLOR, LANE_WEIGHT), "Bike lane in this direction"))
-        legend.append(
-            (_line_swatch(NO_LANE_COLOR, NO_LANE_WEIGHT), "No bike lane in this direction")
-        )
 
     routes_table = data.get("routes")
     routes = for_scenario(routes_table, scenario)
@@ -696,7 +689,8 @@ def build_map(
         elif not corridors.empty:
             top = corridors.sort_values("rank").head(settings.top_n)
             layer = folium.FeatureGroup(name="Top corridors")
-            edges_by_id = edges.set_index("edge_id")
+            wanted = {edge_id for value in top["edge_ids"] for edge_id in as_id_list(value)}
+            edges_by_id = edges[edges["edge_id"].isin(wanted)].set_index("edge_id")
             for _, corridor in top.iterrows():
                 for edge_id in as_id_list(corridor["edge_ids"]):
                     if edge_id not in edges_by_id.index:
@@ -750,12 +744,12 @@ def build_map(
                 if center is None:
                     skipped += 1
                     continue
-                folium.RegularPolygonMarker(
+                folium.CircleMarker(
                     location=center,
-                    number_of_sides=6,
-                    radius=9,
+                    radius=8,
                     color="#ffffff",
                     weight=1.5,
+                    fill=True,
                     fill_color=PROPOSED_COLOR,
                     fill_opacity=0.95,
                     tooltip=(
@@ -764,7 +758,7 @@ def build_map(
                     ),
                 ).add_to(layer)
             layer.add_to(fmap)
-            legend.append((_hexagon_swatch(PROPOSED_COLOR), "Proposed station (H3 cell centre)"))
+            legend.append((_dot_swatch(PROPOSED_COLOR), "Proposed station (H3 cell centre)"))
             if skipped:
                 notes.append(
                     f"{skipped} proposed station(s) have an invalid H3 id and are not drawn."
@@ -863,19 +857,6 @@ def render_metrics(data: DashboardData, scenario: str) -> None:
     c4.metric(
         "Synthetic trips",
         f"{routes['trip_count'].sum():,.0f}" if not routes.empty else "–",
-    )
-
-
-def render_detail_panel(map_state: dict | None) -> None:
-    st.markdown("#### Selected recommendation")
-    clicked = (map_state or {}).get("last_object_clicked_tooltip")
-    if clicked:
-        st.info(clicked)
-    else:
-        st.caption("Click a corridor or station on the map.")
-    st.caption(
-        "Week 4: full score breakdown here (volume × gap length × continuity, or "
-        "population × lane connectivity) and the robustness label."
     )
 
 
@@ -1024,7 +1005,11 @@ def corridors_geojson(
         if edges.crs is None or edges.crs.to_string() == "EPSG:4326"
         else edges.to_crs("EPSG:4326")
     )
-    edges_by_id = edges_wgs84.set_index("edge_id") if not edges_wgs84.empty else edges_wgs84
+    if edges_wgs84.empty:
+        edges_by_id = edges_wgs84
+    else:
+        needed = {edge_id for value in filtered["edge_ids"] for edge_id in as_id_list(value)}
+        edges_by_id = edges_wgs84[edges_wgs84["edge_id"].isin(needed)].set_index("edge_id")
 
     features = []
     for _, row in filtered.iterrows():
@@ -1140,6 +1125,17 @@ def _export_payloads(
     ), None
 
 
+@st.cache_resource(show_spinner="Preparing exports…")
+def _cached_export_payloads(
+    data_dir_override: str | None, files_changed_at: float, scenario: str
+) -> dict[str, tuple[tuple[str, bytes, str, bytes] | None, str | None]]:
+    """Build export bytes once per data version and scenario, not once per rerun."""
+    data = _cached_load(data_dir_override, files_changed_at)
+    return {
+        kind: _export_payloads(data, scenario, kind) for kind in ("corridors", "station_candidates")
+    }
+
+
 def write_scenario_exports(
     data: DashboardData,
     scenario: str,
@@ -1189,7 +1185,12 @@ def _render_download_buttons(
     )
 
 
-def render_sidebar_exports(data: DashboardData, scenario: str, exports_dir: Path) -> None:
+def render_sidebar_exports(
+    data: DashboardData,
+    scenario: str,
+    payloads: dict[str, tuple[tuple[str, bytes, str, bytes] | None, str | None]],
+    exports_dir: Path,
+) -> None:
     sidebar = st.sidebar
     sidebar.divider()
     sidebar.header("Exports")
@@ -1198,7 +1199,7 @@ def render_sidebar_exports(data: DashboardData, scenario: str, exports_dir: Path
         ("corridors", "📥 Corridors (CSV)", "🗺️ Corridors (GeoJSON)"),
         ("station_candidates", "📥 Station candidates (CSV)", "🗺️ Station candidates (GeoJSON)"),
     ):
-        payload, reason = _export_payloads(data, scenario, kind)
+        payload, reason = payloads[kind]
         if payload is not None:
             _render_download_buttons(
                 sidebar,
@@ -1226,6 +1227,7 @@ def render_sidebar_exports(data: DashboardData, scenario: str, exports_dir: Path
 def render_tables(
     data: DashboardData,
     scenario: str,
+    payloads: dict[str, tuple[tuple[str, bytes, str, bytes] | None, str | None]],
     exports_dir: Path = EXPORTS_DIR,
 ) -> None:
     corridors_table = data.get("corridors")
@@ -1235,7 +1237,7 @@ def render_tables(
     tab1, tab2, tab3 = st.tabs(["Top corridors", "Station candidates", "Methodology & limitations"])
 
     with tab1:
-        payload, reason = _export_payloads(data, scenario, "corridors")
+        payload, reason = payloads["corridors"]
         if corridors_table is None:
             st.warning(reason)
         elif corridors.empty:
@@ -1253,7 +1255,7 @@ def render_tables(
             )
 
     with tab2:
-        payload, reason = _export_payloads(data, scenario, "station_candidates")
+        payload, reason = payloads["station_candidates"]
         if candidates_table is None:
             if scenario == "baseline":
                 st.write("No proposed stations in this scenario.")
@@ -1315,7 +1317,8 @@ def main() -> None:
         st.error(f"**The dashboard cannot start because of a data problem.**\n\n{err}")
         st.stop()
 
-    render_sidebar_exports(data, settings.scenario, exports_dir)
+    payloads = _cached_export_payloads(*cache_key, settings.scenario)
+    render_sidebar_exports(data, settings.scenario, payloads, exports_dir)
     render_header(data)
     for warning in data.warnings:
         st.warning(warning)
@@ -1328,11 +1331,11 @@ def main() -> None:
         _cached_route_layer(*cache_key, settings.scenario) if settings.show_routes else None
     )
     fmap, notes = build_map(data, settings, lane_geojson, route_layer)
-    map_state = st_folium(
+    st_folium(
         fmap,
         height=560,
         use_container_width=True,
-        returned_objects=["last_object_clicked_tooltip"],
+        returned_objects=[],
     )
     st.caption(
         f"{len(data.get('edges')):,} directed street edges · map prepared on the server in "
@@ -1341,10 +1344,9 @@ def main() -> None:
     st.caption(DATA_ATTRIBUTION)
     for note in fixture_notes(data) + notes:
         st.caption(f"⚠️ {note}")
-    render_detail_panel(map_state)
 
     render_scenario_comparison(data, settings)
-    render_tables(data, settings.scenario, exports_dir)
+    render_tables(data, settings.scenario, payloads, exports_dir)
 
 
 if __name__ == "__main__":

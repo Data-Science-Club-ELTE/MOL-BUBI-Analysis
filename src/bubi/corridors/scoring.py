@@ -137,6 +137,11 @@ def calculate_edge_route_volumes(
     # Counting rule 2: each route counts once per distinct directed edge.
     work = work.drop_duplicates(subset=["route_row", "edge_id"])
 
+    # Sort before summing so float addition does not depend on route row order.
+    work = work.sort_values(
+        ["scenario", "edge_id", "trip_count"], kind="mergesort", ignore_index=True
+    )
+
     volumes = (
         work.groupby(["scenario", "edge_id"], as_index=False, sort=False)["trip_count"]
         .sum()

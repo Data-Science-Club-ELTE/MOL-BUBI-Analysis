@@ -17,6 +17,7 @@ so a failed stage never leaves a half-written table behind.
 
   python scripts/run_pipeline.py                      # same as `make run-pipeline`
   python scripts/run_pipeline.py --report-json report.json
+  python scripts/run_pipeline.py --stage trips        # one stage, inputs read from disk
 """
 
 from __future__ import annotations
@@ -64,7 +65,9 @@ class Stage:
     name: str
     inputs: tuple[str, ...]  # paths relative to the repository root
     output: str
-    schema: str  # contract table name in bubi.contracts.io.SCHEMA_REGISTRY
+    # Contract table name in bubi.contracts.io.SCHEMA_REGISTRY, or None while the stage's
+    # output has no declared contract yet; such a stage stays BLOCKED even if a file exists.
+    schema: str | None
     run: Runner | None = None
     blocked_by: str | None = None  # owning issue while the stage cannot run
     reason: str = "module not implemented yet"  # why it cannot run, shown with blocked_by
@@ -163,6 +166,8 @@ def build_stages(config: dict) -> list[Stage]:
     routes = f"{PROCESSED}/routes.parquet"
     volumes = f"{PROCESSED}/edge_volumes.parquet"
     scores = f"{PROCESSED}/edge_scores.parquet"
+    candidates = f"{PROCESSED}/station_candidates.parquet"
+    corridors = f"{PROCESSED}/corridors.parquet"
     # The network build needs osmium and the raw PBF, so it stays a separate script (#15).
     return [
         Stage(
@@ -183,7 +188,7 @@ def build_stages(config: dict) -> list[Stage]:
         Stage(
             "candidates",
             (stations, population, edges),
-            f"{PROCESSED}/station_candidates.parquet",
+            candidates,
             "station_candidates",
             run=_run_candidates,
         ),
@@ -209,20 +214,34 @@ def build_stages(config: dict) -> list[Stage]:
         Stage(
             "corridors",
             (edges, scores),
-            f"{PROCESSED}/corridors.parquet",
+            corridors,
             "corridors",
             run=_run_corridors,
+        ),
+        # Runs all three scenarios and builds the comparison tables. The runner (#61)
+        # decides the storage layout and output contracts; until then the stage is BLOCKED.
+        Stage(
+            "scenarios",
+            (candidates, routes, scores, corridors),
+            f"{PROCESSED}/scenario_comparison.parquet",
+            None,
+            blocked_by="#61",
+            reason="scenario runner not implemented yet",
         ),
     ]
 
 
-def run_pipeline(root: Path, config: dict, *, stage_name: str | None = None) -> list[StageResult]:
-    """Run the pipeline or a single stage using inputs already on disk."""
+def run_pipeline(root: Path, config: dict, only: str | None = None) -> list[StageResult]:
+    """Run every stage under ``root`` and return one result per stage.
+
+    With ``only``, run just that stage on the inputs already on disk and return its result.
+    Earlier stages are not run, but a missing input that a blocked stage would produce is
+    still reported as BLOCKED with the owning issue, exactly as in a full run.
+    """
     stages = build_stages(config)
-    if stage_name is not None:
-        stages = [stage for stage in stages if stage.name == stage_name]
-        if not stages:
-            raise ValueError(f"unknown pipeline stage: {stage_name}")
+    if only is not None and only not in {stage.name for stage in stages}:
+        names = ", ".join(stage.name for stage in stages)
+        raise ValueError(f"unknown stage {only!r}; stages are: {names}")
     producer = {stage.output: stage for stage in stages}
     unavailable: set[str] = set()  # outputs of blocked stages that are not on disk
     results: list[StageResult] = []
@@ -230,6 +249,12 @@ def run_pipeline(root: Path, config: dict, *, stage_name: str | None = None) -> 
 
     for stage in stages:
         output = root / stage.output
+        if only is not None and stage.name != only:
+            # Skipped, but its output counts as unavailable if a full run would block it.
+            waits = stage.run is None or any(path in unavailable for path in stage.inputs)
+            if waits and not output.exists():
+                unavailable.add(stage.output)
+            continue
         if failed:
             results.append(StageResult(stage.name, NOT_RUN, stage.output))
             continue
@@ -286,7 +311,7 @@ def _blocked_label(stage: Stage, producer: dict[str, Stage], unavailable: set[st
 
 def _use_existing_output(stage: Stage, output: Path) -> StageResult:
     """Handle a stage the pipeline does not build itself."""
-    if not output.exists():
+    if not output.exists() or stage.schema is None:
         if stage.built_by:
             detail = f"not on disk; build it with {stage.built_by}"
         else:
@@ -359,15 +384,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=REPO_ROOT, help="repository root")
     parser.add_argument("--config", type=Path, help="default: <root>/config/default_config.yaml")
-    parser.add_argument(
-        "--stage", choices=("candidates",), help="run only this stage using processed inputs"
-    )
     parser.add_argument("--report-json", type=Path, help="also write the results as JSON")
+    parser.add_argument(
+        "--stage", help="run only this stage, reading its inputs from disk (e.g. trips)"
+    )
     args = parser.parse_args(argv)
 
     config_path = args.config or args.root / DEFAULT_CONFIG
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    results = run_pipeline(args.root, config, stage_name=args.stage)
+    try:
+        results = run_pipeline(args.root, config, only=args.stage)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     print(format_report(results))
     if args.report_json:

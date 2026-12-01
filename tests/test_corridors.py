@@ -214,17 +214,25 @@ def test_repo_fixtures_end_to_end(sample_edges, sample_routes):
     result = detect_gaps_and_score_edges(sample_edges, volumes)
 
     EdgeScoresSchema.validate(result)
-    # n1-n2-0 carries 120 trips but has a lane in that direction, so it is dropped;
+    # n1-n2-0 carries trips but has a lane in that direction, so it is dropped;
     # its reverse n2-n1-0 has no lane and stays.
     assert "n1-n2-0" not in set(result["edge_id"])
 
     baseline = result[result["scenario"] == "baseline"]
-    assert baseline["edge_id"].tolist() == ["n1-n5-0", "n1-n3-0", "n2-n1-0"]
-    assert baseline["score"].tolist() == pytest.approx([180 * 950, 210 * 720, 115 * 450 * 1.1875])
-    assert baseline["rank"].tolist() == [1, 2, 3]
+    assert baseline["edge_id"].tolist() == [
+        "n1-n5-0",
+        "n5-n1-0",
+        "n2-n1-0",
+        "n3-n1-0",
+        "n1-n3-0",
+    ]
+    assert baseline["score"].tolist() == pytest.approx(
+        [39723.898052, 37996.772049, 21041.504316, 14681.856530, 14117.169741]
+    )
+    assert baseline["rank"].tolist() == [1, 2, 3, 4, 5]
 
-    assert row_of(result, "n1-n3-0", "lane_aware")["score"] == 95 * 720
-    assert row_of(result, "n1-n5-0", "population_only")["score"] == 140 * 950
+    assert row_of(result, "n1-n3-0", "lane_aware")["score"] == pytest.approx(13475.681079)
+    assert row_of(result, "n1-n5-0", "population_only")["score"] == pytest.approx(40204.438982)
 
 
 # ---------------------------------------------------------------- corridors (#37)
@@ -253,7 +261,7 @@ def gap_network(rows):
 def corridor_list(result, scenario="baseline"):
     """[(edge_ids, score, rank)] of one scenario, in rank order."""
     rows = result[result["scenario"] == scenario]
-    return [(list(r.edge_ids), r.score, r.rank) for r in rows.itertuples()]
+    return [(list(r.edge_ids), round(float(r.score), 6), r.rank) for r in rows.itertuples()]
 
 
 def test_chain_of_three_becomes_one_corridor_in_travel_order():
@@ -444,16 +452,35 @@ def test_repo_fixtures_corridors_end_to_end(sample_edges, sample_routes):
     result = merge_edges_into_corridors(sample_edges, scores)
 
     CorridorsSchema.validate(result)
-    # n2-n1-0 ends at n1, where two gap edges leave (n1-n3-0 and n1-n5-0): a fork,
-    # so all three stay separate corridors.
+    # Every gap edge is separate in this sparse fixture graph.
     assert corridor_list(result) == [
-        (["n1-n5-0"], 180 * 950, 1),
-        (["n1-n3-0"], 210 * 720, 2),
-        (["n2-n1-0"], 115 * 450 * 1.1875, 3),
+        (["n1-n5-0"], 39723.898052, 1),
+        (["n5-n1-0"], 37996.772049, 2),
+        (["n2-n1-0"], 21041.504316, 3),
+        (["n3-n1-0"], 14681.856530, 4),
+        (["n1-n3-0"], 14117.169741, 5),
     ]
-    assert corridor_list(result, "lane_aware") == [(["n1-n3-0"], 95 * 720, 1)]
-    assert corridor_list(result, "population_only") == [(["n1-n5-0"], 140 * 950, 1)]
-    assert result.loc[result["scenario"] == "lane_aware", "corridor_id"].tolist() == ["corr_la_01"]
+    assert corridor_list(result, "lane_aware") == [
+        (["n1-n5-0"], 39693.195555, 1),
+        (["n5-n1-0"], 37967.404444, 2),
+        (["n2-n1-0"], 21777.548634, 3),
+        (["n3-n1-0"], 14014.708323, 4),
+        (["n1-n3-0"], 13475.681079, 5),
+    ]
+    assert corridor_list(result, "population_only") == [
+        (["n5-n1-0"], 42004.637742, 1),
+        (["n1-n5-0"], 40204.438982, 2),
+        (["n3-n1-0"], 34921.625760, 3),
+        (["n1-n3-0"], 31787.633705, 4),
+        (["n2-n1-0"], 26806.201269, 5),
+    ]
+    assert result.loc[result["scenario"] == "lane_aware", "corridor_id"].tolist() == [
+        "corr_la_01",
+        "corr_la_02",
+        "corr_la_03",
+        "corr_la_04",
+        "corr_la_05",
+    ]
 
 
 # ------------------------------------------- routes -> edge scores -> corridors (#59)

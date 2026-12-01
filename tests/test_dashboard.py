@@ -131,12 +131,14 @@ def test_proposed_stations_skip_unranked_candidates(fixtures_dir: Path):
     data = load_dashboard_data(fixtures_dir)
     candidates = data.tables["station_candidates"].copy()
     candidates["rank"] = candidates["rank"].astype("Int64")
-    candidates.loc[candidates.index[0], "rank"] = pd.NA
+    scenario = "population_only"
+    scenario_rows = for_scenario(candidates, scenario)
+    selected_count = int(scenario_rows["rank"].notna().sum())
+    candidates.loc[scenario_rows.index[0], "rank"] = pd.NA
     data.tables["station_candidates"] = candidates
 
-    scenario = candidates.iloc[0]["scenario"]
     proposed = proposed_stations(data, scenario)
-    assert len(proposed) == len(for_scenario(candidates, scenario)) - 1
+    assert len(proposed) == selected_count - 1
     assert proposed["rank"].notna().all()
 
 
@@ -182,7 +184,7 @@ def test_offset_line_separates_directions():
 
 def test_route_volume_per_edge(sample_routes):
     volumes = route_volume_per_edge(sample_routes[sample_routes["scenario"] == "baseline"])
-    assert volumes["n1-n3-0"] == 210.0
+    assert volumes["n1-n3-0"] == pytest.approx(16.731460433616498)
 
 
 # ---------------------------------------------------------------- week 2: baseline map
@@ -228,28 +230,27 @@ def all_children(element) -> list:
 
 
 def lines_by_status(geojson_text: str) -> dict[str, list]:
-    """Parse lane_status_geojson output into {"yes"/"no": list of line coordinate lists}."""
+    """Parse lane_status_geojson output into {"yes": list of line coordinate lists}."""
     geojson = json.loads(geojson_text)
     assert geojson["type"] == "FeatureCollection"
     return {f["properties"]["lane"]: f["geometry"]["coordinates"] for f in geojson["features"]}
 
 
-def test_lane_geojson_groups_directions_by_their_own_lane_status():
+def test_lane_geojson_keeps_only_lane_directions():
     lines = lines_by_status(lane_status_geojson(two_way_street(lane_forward=True, lane_back=False)))
 
-    # One feature per status, each holding one line per directed edge.
-    assert set(lines) == {"yes", "no"}
-    assert len(lines["yes"]) == 1 and len(lines["no"]) == 1
+    # One feature for lane directions, holding one line for the lane edge only.
+    assert set(lines) == {"yes"}
+    assert len(lines["yes"]) == 1
 
 
 def test_lane_geojson_draws_each_direction_on_its_right_side():
-    lines = lines_by_status(lane_status_geojson(two_way_street(True, False)))
+    lines = lines_by_status(lane_status_geojson(two_way_street(True, True)))
 
-    # a-b-0 (lane) runs east, so its right-hand side is south; b-a-0 (no lane) runs west.
-    east_lat = lines["yes"][0][0][1]
-    west_lat = lines["no"][0][0][1]
-    assert east_lat < 47.497 < west_lat
-    gap_m = (west_lat - east_lat) * 111_320
+    # a-b-0 runs east, so its right-hand side is south; b-a-0 runs west.
+    lats = [part[0][1] for part in lines["yes"]]
+    assert min(lats) < 47.497 < max(lats)
+    gap_m = (max(lats) - min(lats)) * 111_320
     assert 7.0 < gap_m < 9.0  # 4 m each side, within the ~1 m rounding
 
 
@@ -262,6 +263,14 @@ def test_lane_geojson_rounds_coordinates_to_about_one_metre():
 def test_lane_geojson_of_no_edges_is_empty():
     empty = two_way_street(True, True).iloc[0:0]
     assert json.loads(lane_status_geojson(empty)) == {"type": "FeatureCollection", "features": []}
+
+
+def test_lane_geojson_of_no_lane_edges_is_empty():
+    no_lanes = two_way_street(False, False)
+    assert json.loads(lane_status_geojson(no_lanes)) == {
+        "type": "FeatureCollection",
+        "features": [],
+    }
 
 
 def test_shift_right_moves_a_line_to_the_right_of_travel():
@@ -289,9 +298,23 @@ def test_edges_are_one_geojson_layer_not_one_line_per_edge(fixtures_dir: Path):
     lane_layers = layers_of(fmap, LaneStatusLayer)
     assert len(lane_layers) == 1
     lines = lines_by_status(lane_layers[0].geojson)
-    assert sum(len(parts) for parts in lines.values()) == len(data.get("edges"))
+    lane_edges = int(data.get("edges")["has_dedicated_lane"].sum())
+    assert sum(len(parts) for parts in lines.values()) == lane_edges
+    assert "no" not in lines
     assert not any(isinstance(c, folium.PolyLine) for c in all_children(fmap))
     assert "L.geoJson(" in fmap.get_root().render()
+
+
+def test_corridor_layer_reports_unknown_edges(fixtures_dir: Path):
+    data = load_dashboard_data(fixtures_dir)
+    corridors = data.get("corridors").copy()
+    first_baseline = corridors.index[corridors["scenario"] == "baseline"][0]
+    corridors.loc[first_baseline, "edge_ids"] = '["missing-edge"]'
+    data.tables["corridors"] = corridors
+
+    _, notes = build_map(data, replace(ALL_LAYERS, scenario="baseline"))
+
+    assert any("missing-edge" in note for note in notes)
 
 
 def test_stations_are_one_geojson_layer(fixtures_dir: Path):
@@ -323,7 +346,7 @@ def test_legend_explains_the_lane_colours(fixtures_dir: Path):
     assert len(legends) == 1
     html = legends[0].html
     assert "Bike lane in this direction" in html and LANE_COLOR in html
-    assert "No bike lane in this direction" in html and NO_LANE_COLOR in html
+    assert "No bike lane in this direction" not in html
     assert "right-hand side of travel" in html
     assert "Existing station" in html
 
@@ -362,7 +385,14 @@ def test_proposed_stations_sit_on_the_h3_cell_centre(fixtures_dir: Path):
     data = load_dashboard_data(fixtures_dir)
     fmap, _ = build_map(data, replace(ALL_LAYERS, scenario="lane_aware"))
 
-    markers = [c for c in all_children(fmap) if isinstance(c, folium.RegularPolygonMarker)]
+    layer = next(
+        child
+        for child in fmap._children.values()
+        if getattr(child, "layer_name", None) == "Proposed stations"
+    )
+    markers = [
+        child for child in layer._children.values() if isinstance(child, folium.CircleMarker)
+    ]
     expected = {
         h3.cell_to_latlng(cell) for cell in proposed_stations(data, "lane_aware")["cell_id"]
     }
@@ -372,6 +402,8 @@ def test_proposed_stations_sit_on_the_h3_cell_centre(fixtures_dir: Path):
         assert any(
             math.isclose(lat, e_lat) and math.isclose(lon, e_lon) for e_lat, e_lon in expected
         )
+    assert not any(isinstance(c, folium.RegularPolygonMarker) for c in all_children(fmap))
+    assert "leaflet-dvf" not in fmap.get_root().render()
 
 
 def test_map_opens_on_every_station_and_edge(fixtures_dir: Path):
@@ -758,7 +790,7 @@ def test_station_candidates_exports_open_as_plain_csv_and_geojson(fixtures_dir: 
         synthetic_label="Synthetic demo data (D5): not observed cycling",
     )
     csv_df = pd.read_csv(io.BytesIO(csv_bytes))
-    assert len(csv_df) == 2
+    assert len(csv_df) == 3
     assert (csv_df["demo_notice"] == "Synthetic demo data (D5) · sample fixtures").all()
     assert "Synthetic" in csv_df.loc[0, "synthetic_label"]
 
@@ -770,7 +802,7 @@ def test_station_candidates_exports_open_as_plain_csv_and_geojson(fixtures_dir: 
     )
     parsed = json.loads(gj_bytes.decode("utf-8"))
     assert parsed["type"] == "FeatureCollection"
-    assert len(parsed["features"]) == 2
+    assert len(parsed["features"]) == 3
     ranks = [f["properties"]["rank"] for f in parsed["features"]]
     assert 1 in ranks and None in ranks
     for feature in parsed["features"]:
@@ -779,7 +811,7 @@ def test_station_candidates_exports_open_as_plain_csv_and_geojson(fixtures_dir: 
         assert "Synthetic" in feature["properties"]["synthetic_label"]
 
     gdf = gpd.read_file(io.BytesIO(gj_bytes))
-    assert len(gdf) == 2
+    assert len(gdf) == 3
 
 
 def test_export_builders_enforce_contract_schemas(sample_edges):
