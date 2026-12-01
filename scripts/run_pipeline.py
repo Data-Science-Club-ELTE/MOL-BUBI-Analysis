@@ -62,6 +62,8 @@ DONE, EXISTING, BLOCKED, FAILED, NOT_RUN = "DONE", "EXISTING", "BLOCKED", "FAILE
 STAGE_ERRORS = (OSError, ValueError, SchemaError, SchemaErrors, IngestionError)
 
 Runner = Callable[[list[Path], dict], pd.DataFrame | dict[str, pd.DataFrame]]
+# Called as progress(position, total, stage_name) before a stage runs; position is 1-based.
+Progress = Callable[[int, int, str], None]
 
 
 @dataclass(frozen=True)
@@ -268,12 +270,21 @@ def build_stages(config: dict) -> list[Stage]:
     ]
 
 
-def run_pipeline(root: Path, config: dict, only: str | None = None) -> list[StageResult]:
+def run_pipeline(
+    root: Path,
+    config: dict,
+    only: str | None = None,
+    progress: Progress | None = None,
+) -> list[StageResult]:
     """Run every stage under ``root`` and return one result per stage.
 
     With ``only``, run just that stage on the inputs already on disk and return its result.
     Earlier stages are not run, but a missing input that a blocked stage would produce is
     still reported as BLOCKED with the owning issue, exactly as in a full run.
+
+    ``progress`` is called before each stage the run reaches, so a long pipeline can show
+    which stage is running. Stages skipped by ``only`` or by an earlier failure are not
+    reported.
     """
     stages = build_stages(config)
     if only is not None and only not in {stage.name for stage in stages}:
@@ -283,6 +294,8 @@ def run_pipeline(root: Path, config: dict, only: str | None = None) -> list[Stag
     unavailable: set[str] = set()  # outputs of blocked stages that are not on disk
     results: list[StageResult] = []
     failed = False
+    total = 1 if only is not None else len(stages)
+    position = 0
 
     for stage in stages:
         output = root / stage.output
@@ -295,6 +308,10 @@ def run_pipeline(root: Path, config: dict, only: str | None = None) -> list[Stag
         if failed:
             results.append(StageResult(stage.name, NOT_RUN, stage.output))
             continue
+
+        position += 1
+        if progress is not None:
+            progress(position, total, stage.name)
 
         if stage.run is None:
             result = _use_existing_output(stage, output)
@@ -452,6 +469,10 @@ def format_report(results: list[StageResult]) -> str:
     return "\n".join(lines)
 
 
+def _show_progress(position: int, total: int, stage: str) -> None:
+    print(f"[{position}/{total}] {stage} ...", file=sys.stderr, flush=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=REPO_ROOT, help="repository root")
@@ -465,7 +486,7 @@ def main(argv: list[str] | None = None) -> int:
     config_path = args.config or args.root / DEFAULT_CONFIG
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     try:
-        results = run_pipeline(args.root, config, only=args.stage)
+        results = run_pipeline(args.root, config, only=args.stage, progress=_show_progress)
     except ValueError as exc:
         parser.error(str(exc))
 

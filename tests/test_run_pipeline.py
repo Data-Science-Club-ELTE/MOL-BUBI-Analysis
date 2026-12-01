@@ -356,6 +356,19 @@ def test_single_stage_runs_only_that_stage(tmp_path, config):
     assert processed == ["population.parquet", "stations.parquet", "trip_matrix.parquet"]
 
 
+def test_progress_reports_the_stage_being_run(tmp_path, config, capsys):
+    _place(tmp_path, "sample_stations.parquet", "stations")
+    _place(tmp_path, "sample_population.parquet", "population")
+    seen = []
+    rp.run_pipeline(tmp_path, config, only="trips", progress=lambda *args: seen.append(args))
+    assert seen == [(1, 1, "trips")]
+
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    assert rp.main(["--root", str(tmp_path), "--config", str(config_path), "--stage", "trips"]) == 0
+    assert "[1/1] trips" in capsys.readouterr().err
+
+
 def test_single_stage_names_the_issue_it_waits_on(tmp_path, config):
     _with_raw_inputs(tmp_path / "full")
     full = _by_stage(rp.run_pipeline(tmp_path / "full", config))
