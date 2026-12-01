@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import statistics
 import sys
 import time
@@ -37,6 +38,13 @@ class RouteCacheMeasurement:
     cache_entries: int
     cache_size_bytes: int
     missing_grade_edges: int
+    workers: int
+
+
+def default_workers() -> int:
+    """One worker per CPU core this process may use, the same default as ``make routes``."""
+    counter = getattr(os, "process_cpu_count", os.cpu_count)
+    return max(1, counter() or 1)
 
 
 def estimate_directed_pair_count(station_count: int) -> int:
@@ -72,8 +80,12 @@ def measure_route_cache(
     stations: pd.DataFrame,
     edges: gpd.GeoDataFrame,
     repeats: int = 3,
+    workers: int = 1,
 ) -> RouteCacheMeasurement:
-    """Measure median cold and warm routing passes over the same trip matrix."""
+    """Measure median cold and warm routing passes over the same trip matrix.
+
+    ``workers`` is passed to the router, so ``workers > 1`` times the parallel build.
+    """
     if repeats < 1:
         raise ValueError("repeats must be at least 1")
 
@@ -83,7 +95,9 @@ def measure_route_cache(
     for run in range(repeats):
         run_cache: dict[tuple[str, str], list[str]] = {}
         started = time.perf_counter()
-        _, report = route_station_pairs(graph, trips, stations, edges=edges, route_cache=run_cache)
+        _, report = route_station_pairs(
+            graph, trips, stations, edges=edges, route_cache=run_cache, workers=workers
+        )
         cold_times.append(time.perf_counter() - started)
         cold_report = report
         if run == 0:
@@ -94,7 +108,7 @@ def measure_route_cache(
     for _ in range(repeats):
         started = time.perf_counter()
         _, report = route_station_pairs(
-            graph, trips, stations, edges=edges, route_cache=retained_cache
+            graph, trips, stations, edges=edges, route_cache=retained_cache, workers=workers
         )
         warm_times.append(time.perf_counter() - started)
         warm_report = report
@@ -124,6 +138,7 @@ def measure_route_cache(
         cache_entries=len(retained_cache),
         cache_size_bytes=route_cache_size_bytes(retained_cache),
         missing_grade_edges=int(cold_report["missing_grade_edges"]),
+        workers=workers,
     )
 
 

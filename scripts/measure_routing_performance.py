@@ -17,6 +17,7 @@ import pandas as pd
 from bubi.contracts.io import load_contract_table
 from bubi.routing.performance import (
     RouteCacheMeasurement,
+    default_workers,
     estimate_directed_pair_count,
     measure_route_cache,
 )
@@ -31,6 +32,13 @@ def _positive_int(value: str) -> int:
     number = int(value)
     if number < 1:
         raise argparse.ArgumentTypeError("must be at least 1")
+    return number
+
+
+def _non_negative_int(value: str) -> int:
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("must not be negative")
     return number
 
 
@@ -137,7 +145,14 @@ def main(argv: list[str] | None = None) -> None:
         default=3,
         help="Number of timed cold and warm passes (default: 3).",
     )
+    parser.add_argument(
+        "--workers",
+        type=_non_negative_int,
+        default=0,
+        help="Worker processes for routing (0 = one per CPU core, 1 = serial).",
+    )
     args = parser.parse_args(argv)
+    workers = args.workers or default_workers()
 
     edges = load_contract_table("edges", args.edges)
     if not isinstance(edges, gpd.GeoDataFrame):
@@ -156,7 +171,9 @@ def main(argv: list[str] | None = None) -> None:
     started = time.perf_counter()
     graph = build_graph(edges)
     graph_build_seconds = time.perf_counter() - started
-    measurement = measure_route_cache(graph, baseline_trips, stations, edges, repeats=args.repeats)
+    measurement = measure_route_cache(
+        graph, baseline_trips, stations, edges, repeats=args.repeats, workers=workers
+    )
 
     projected_stations = _load_city_station_count()
     projected_pairs, pair_source = _load_city_pair_count(projected_stations)
@@ -166,7 +183,7 @@ def main(argv: list[str] | None = None) -> None:
         f"{graph.number_of_edges():,} directed edges; "
         f"graph build: {graph_build_seconds:.6f} s"
     )
-    print(f"Measured scenario: baseline; timed runs: {args.repeats}")
+    print(f"Measured scenario: baseline; timed runs: {args.repeats}; workers: {workers}")
     _print_measurement(measurement, args.repeats, "grade" in edges.columns)
     print("Budapest-scale estimate (linear extrapolation, not a forecast):")
     print(f"  Stations: {projected_stations:,}")
