@@ -47,17 +47,31 @@ from bubi.demand import generate_synthetic_trips
 from bubi.ingestion import ingest_futar_stations
 from bubi.ingestion.futar_snapshot import IngestionError
 from bubi.population.grid import aggregate_population_to_h3
+from bubi.scenarios import build_scenario_comparison_view, run_all_scenarios
 from bubi.stations import build_station_candidates
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = Path("config/default_config.yaml")
 PROCESSED = "data/processed"
+SCENARIO_OUTPUT_DIR = "outputs/scenarios"
+SCENARIO_COMPARISON = f"{PROCESSED}/scenario_comparison.parquet"
+SCENARIO_TABLES = ("trip_matrix", "routes", "edge_scores", "corridors")
 
 DONE, EXISTING, BLOCKED, FAILED, NOT_RUN = "DONE", "EXISTING", "BLOCKED", "FAILED", "NOT_RUN"
 # Errors a stage can raise on bad or missing data. Anything else is a bug and propagates.
 STAGE_ERRORS = (OSError, ValueError, SchemaError, SchemaErrors, IngestionError)
 
-Runner = Callable[[list[Path], dict], pd.DataFrame]
+Runner = Callable[[list[Path], dict], pd.DataFrame | dict[str, pd.DataFrame]]
+# Called as progress(position, total, stage_name) before a stage runs; position is 1-based.
+Progress = Callable[[int, int, str], None]
+
+
+@dataclass(frozen=True)
+class StageOutput:
+    path: str  # relative to the repository root
+    # Contract table name in bubi.contracts.io.SCHEMA_REGISTRY, or None for a derived
+    # table that has no contract yet.
+    schema: str | None
 
 
 @dataclass(frozen=True)
@@ -65,8 +79,8 @@ class Stage:
     name: str
     inputs: tuple[str, ...]  # paths relative to the repository root
     output: str
-    # Contract table name in bubi.contracts.io.SCHEMA_REGISTRY, or None while the stage's
-    # output has no declared contract yet; such a stage stays BLOCKED even if a file exists.
+    # Contract table name in bubi.contracts.io.SCHEMA_REGISTRY, or None for a derived
+    # table that has no contract yet.
     schema: str | None
     run: Runner | None = None
     blocked_by: str | None = None  # owning issue while the stage cannot run
@@ -75,6 +89,9 @@ class Stage:
     # Validate only these schema columns, for intermediate tables that hold part of a
     # contract table (edge volumes are the first three columns of edge_scores).
     columns: tuple[str, ...] | None = None
+    # Further files the same stage writes. The runner returns a mapping keyed by these
+    # paths when a stage produces more than its primary output.
+    extra_outputs: tuple[StageOutput, ...] = ()
 
 
 @dataclass
@@ -123,7 +140,7 @@ def _run_candidates(inputs: list[Path], config: dict) -> pd.DataFrame:
 
 def _run_trips(inputs: list[Path], config: dict) -> pd.DataFrame:
     stations_path, population_path = inputs
-    # Baseline only: the other scenarios' station sets wait on the scenario stage.
+    # Baseline only; the scenario stage builds the two expansion station sets.
     return generate_synthetic_trips(
         load_contract_table("stations", stations_path),
         load_contract_table("population", population_path),
@@ -154,6 +171,26 @@ def _run_corridors(inputs: list[Path], config: dict) -> pd.DataFrame:
         load_contract_table("edges", edges_path),
         load_contract_table("edge_scores", scores_path),
     )
+
+
+def _run_scenarios(inputs: list[Path], config: dict) -> dict[str, pd.DataFrame]:
+    stations_path, candidates_path, population_path, edges_path = inputs
+    tables = run_all_scenarios(
+        config,
+        stations=load_contract_table("stations", stations_path),
+        station_candidates=load_contract_table("station_candidates", candidates_path),
+        population=load_contract_table("population", population_path),
+        edges=load_contract_table("edges", edges_path),
+    )
+    outputs = {_scenario_output(name): tables[name] for name in SCENARIO_TABLES}
+    outputs[SCENARIO_COMPARISON] = build_scenario_comparison_view(
+        tables["edge_scores"], tables["corridors"]
+    )
+    return outputs
+
+
+def _scenario_output(table: str) -> str:
+    return f"{SCENARIO_OUTPUT_DIR}/{table}.parquet"
 
 
 def build_stages(config: dict) -> list[Stage]:
@@ -218,25 +255,36 @@ def build_stages(config: dict) -> list[Stage]:
             "corridors",
             run=_run_corridors,
         ),
-        # Runs all three scenarios and builds the comparison tables. The runner (#61)
-        # decides the storage layout and output contracts; until then the stage is BLOCKED.
+        # The runner owns the scenario tables and its declared layout: four combined
+        # contract tables under outputs/scenarios, plus the derived comparison view.
         Stage(
             "scenarios",
-            (candidates, routes, scores, corridors),
-            f"{PROCESSED}/scenario_comparison.parquet",
+            (stations, candidates, population, edges),
+            SCENARIO_COMPARISON,
             None,
-            blocked_by="#61",
-            reason="scenario runner not implemented yet",
+            run=_run_scenarios,
+            extra_outputs=tuple(
+                StageOutput(_scenario_output(name), name) for name in SCENARIO_TABLES
+            ),
         ),
     ]
 
 
-def run_pipeline(root: Path, config: dict, only: str | None = None) -> list[StageResult]:
+def run_pipeline(
+    root: Path,
+    config: dict,
+    only: str | None = None,
+    progress: Progress | None = None,
+) -> list[StageResult]:
     """Run every stage under ``root`` and return one result per stage.
 
     With ``only``, run just that stage on the inputs already on disk and return its result.
     Earlier stages are not run, but a missing input that a blocked stage would produce is
     still reported as BLOCKED with the owning issue, exactly as in a full run.
+
+    ``progress`` is called before each stage the run reaches, so a long pipeline can show
+    which stage is running. Stages skipped by ``only`` or by an earlier failure are not
+    reported.
     """
     stages = build_stages(config)
     if only is not None and only not in {stage.name for stage in stages}:
@@ -246,6 +294,8 @@ def run_pipeline(root: Path, config: dict, only: str | None = None) -> list[Stag
     unavailable: set[str] = set()  # outputs of blocked stages that are not on disk
     results: list[StageResult] = []
     failed = False
+    total = 1 if only is not None else len(stages)
+    position = 0
 
     for stage in stages:
         output = root / stage.output
@@ -258,6 +308,10 @@ def run_pipeline(root: Path, config: dict, only: str | None = None) -> list[Stag
         if failed:
             results.append(StageResult(stage.name, NOT_RUN, stage.output))
             continue
+
+        position += 1
+        if progress is not None:
+            progress(position, total, stage.name)
 
         if stage.run is None:
             result = _use_existing_output(stage, output)
@@ -284,14 +338,27 @@ def run_pipeline(root: Path, config: dict, only: str | None = None) -> list[Stag
             continue
 
         try:
-            df = _validate(stage, stage.run([root / path for path in stage.inputs], config))
-            changed = _write_if_changed(stage, df, output)
+            produced = stage.run([root / path for path in stage.inputs], config)
+            tables = produced if isinstance(produced, dict) else {stage.output: produced}
+            declared = [(stage.output, stage.schema)] + [
+                (extra.path, extra.schema) for extra in stage.extra_outputs
+            ]
+            if set(tables) != {path for path, _ in declared}:
+                raise ValueError(f"stage '{stage.name}' returned outputs {sorted(tables)}")
+            # Validate the whole bundle before writing any file, so a bad table does not
+            # leave half of a multi-table stage on disk.
+            validated = {
+                path: _validate(schema, tables[path], stage.columns) for path, schema in declared
+            }
+            changed = False
+            for path, schema in declared:
+                changed |= _write_if_changed(schema, stage.columns, validated[path], root / path)
         except STAGE_ERRORS as exc:
             detail = f"stage '{stage.name}' failed: {type(exc).__name__}: {exc}"
             results.append(StageResult(stage.name, FAILED, stage.output, detail))
             failed = True
             continue
-        detail = f"{len(df)} rows, {'written' if changed else 'unchanged'}"
+        detail = _done_detail(validated, changed)
         results.append(StageResult(stage.name, DONE, stage.output, detail, changed))
 
     return results
@@ -309,6 +376,15 @@ def _blocked_label(stage: Stage, producer: dict[str, Stage], unavailable: set[st
     return f"{stage.name} (via {upstream})"
 
 
+def _done_detail(validated: dict[str, pd.DataFrame], changed: bool) -> str:
+    state = "written" if changed else "unchanged"
+    if len(validated) == 1:
+        (df,) = validated.values()
+        return f"{len(df)} rows, {state}"
+    counts = ", ".join(f"{Path(path).stem} {len(df)} rows" for path, df in validated.items())
+    return f"{counts}; {state}"
+
+
 def _use_existing_output(stage: Stage, output: Path) -> StageResult:
     """Handle a stage the pipeline does not build itself."""
     if not output.exists() or stage.schema is None:
@@ -318,7 +394,7 @@ def _use_existing_output(stage: Stage, output: Path) -> StageResult:
             detail = f"{stage.reason}, owned by {stage.blocked_by}"
         return StageResult(stage.name, BLOCKED, stage.output, detail)
     try:
-        df = _validate(stage, _read(stage, output))
+        df = _validate(stage.schema, _read(stage.schema, output), stage.columns)
     except STAGE_ERRORS as exc:
         detail = f"existing {stage.output} is invalid: {type(exc).__name__}: {exc}"
         return StageResult(stage.name, FAILED, stage.output, detail)
@@ -327,34 +403,47 @@ def _use_existing_output(stage: Stage, output: Path) -> StageResult:
     return StageResult(stage.name, EXISTING, stage.output, detail)
 
 
-def _read(stage: Stage, path: Path) -> pd.DataFrame:
-    return load_contract_table(stage.schema, path, validate=False)
+def _read(schema: str | None, path: Path) -> pd.DataFrame:
+    if schema is None:
+        return pd.read_parquet(path)
+    return load_contract_table(schema, path, validate=False)
 
 
-def _validate(stage: Stage, df: pd.DataFrame) -> pd.DataFrame:
-    schema = SCHEMA_REGISTRY[stage.schema]
-    if stage.columns is not None:
-        schema = schema.select_columns(list(stage.columns))
-    return schema.validate(df)
+def _validate(
+    schema: str | None, df: pd.DataFrame, columns: tuple[str, ...] | None = None
+) -> pd.DataFrame:
+    if schema is None:
+        return df
+    contract = SCHEMA_REGISTRY[schema]
+    if columns is not None:
+        contract = contract.select_columns(list(columns))
+    return contract.validate(df)
 
 
-def _write_if_changed(stage: Stage, df: pd.DataFrame, output: Path) -> bool:
+def _write_if_changed(
+    schema: str | None, columns: tuple[str, ...] | None, df: pd.DataFrame, output: Path
+) -> bool:
     """Write ``df`` atomically unless ``output`` already holds the same table."""
-    if _same_as_existing(stage, df, output):
+    if _same_as_existing(schema, columns, df, output):
         return False
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=f".{output.name}.", dir=output.parent) as scratch:
         tmp = Path(scratch) / output.name
-        save_contract_table(df, stage.schema, tmp, validate=False)
+        if schema is None:
+            df.to_parquet(tmp, index=False)
+        else:
+            save_contract_table(df, schema, tmp, validate=False)
         os.replace(tmp, output)
     return True
 
 
-def _same_as_existing(stage: Stage, df: pd.DataFrame, output: Path) -> bool:
+def _same_as_existing(
+    schema: str | None, columns: tuple[str, ...] | None, df: pd.DataFrame, output: Path
+) -> bool:
     if not output.exists():
         return False
     try:
-        existing = _validate(stage, _read(stage, output))
+        existing = _validate(schema, _read(schema, output), columns)
     except STAGE_ERRORS:
         return False  # an invalid old file is replaced by the new, validated table
     return _comparable(existing).equals(_comparable(df))
@@ -380,6 +469,10 @@ def format_report(results: list[StageResult]) -> str:
     return "\n".join(lines)
 
 
+def _show_progress(position: int, total: int, stage: str) -> None:
+    print(f"[{position}/{total}] {stage} ...", file=sys.stderr, flush=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=REPO_ROOT, help="repository root")
@@ -393,7 +486,7 @@ def main(argv: list[str] | None = None) -> int:
     config_path = args.config or args.root / DEFAULT_CONFIG
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     try:
-        results = run_pipeline(args.root, config, only=args.stage)
+        results = run_pipeline(args.root, config, only=args.stage, progress=_show_progress)
     except ValueError as exc:
         parser.error(str(exc))
 

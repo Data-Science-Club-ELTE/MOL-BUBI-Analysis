@@ -99,20 +99,20 @@ The `stations` stage reads the frozen Futár snapshot named in `config/default_c
 
 ### Stage order
 
-| # | Stage | Output in `data/processed/` | Reads |
+| # | Stage | Output | Reads |
 |---|---|---|---|
 | 1 | `stations` | `stations.parquet` | raw Futár snapshot |
-| 2 | `population` | `population.parquet` | (module pending, #23) |
-| 3 | `edges` | `edges.parquet` | (module pending, #15) |
+| 2 | `population` | `population.parquet` | raw population raster |
+| 3 | `edges` | `edges.parquet` | `scripts/build_network.py` |
 | 4 | `candidates` | `station_candidates.parquet` | stations, population, edges |
 | 5 | `trips` | `trip_matrix.parquet` | stations, population |
 | 6 | `routes` | `routes.parquet` | trip_matrix, edges |
 | 7 | `volumes` | `edge_volumes.parquet` | routes |
 | 8 | `scores` | `edge_scores.parquet` | edges, edge_volumes |
 | 9 | `corridors` | `corridors.parquet` | edges, edge_scores |
-| 10 | `scenarios` | `scenario_comparison.parquet` (layout set by #61) | station_candidates, routes, edge_scores, corridors |
+| 10 | `scenarios` | `outputs/scenarios/{trip_matrix,routes,edge_scores,corridors}.parquet` and `scenario_comparison.parquet` | stations, station_candidates, population, edges |
 
-The `scenarios` stage runs all three scenarios (`baseline`, `lane_aware`, `population_only`). It reports `BLOCKED` on #61 until the scenario runner exists and declares its output tables. Until then the `trips` stage builds the `baseline` scenario only.
+The `scenarios` stage calls `run_all_scenarios` and writes the four combined contract tables to `outputs/scenarios/`, one file per table with rows for all three scenarios. It also writes the derived comparison view to `data/processed/scenario_comparison.parquet`. The comparison is not one of the seven contract tables, so the stage validates the four contract tables and writes the view without a contract schema. The earlier `trips` stage still builds the `baseline` scenario only; the scenario stage rebuilds demand, routes, scores and corridors for all three station sets from the same configuration.
 
 A stage whose module is not implemented yet does not fail the run. It reports `BLOCKED` with the issue that owns it, and stages that need its output report `BLOCKED` with that issue too. If a valid output file is already on disk, the stage reports `EXISTING` and later stages use the file. The full list of statuses is in `docs/ingestion_notes.md` §10.4.
 
