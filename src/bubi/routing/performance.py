@@ -22,6 +22,8 @@ class RouteCacheMeasurement:
     requested_pairs: int
     routed_pairs: int
     unroutable_pairs: int
+    source_nodes: int
+    routed_pairs_per_source: float | None
     cold_seconds: float
     cold_seconds_per_pair: float | None
     cold_pairs_computed: int
@@ -102,10 +104,13 @@ def measure_route_cache(
     cold_pairs = cold_report["pairs_computed"] + cold_report["pairs_cached"]
     warm_pairs = warm_report["pairs_computed"] + warm_report["pairs_cached"]
 
+    sources = int(trips["start_station_id"].nunique())
     return RouteCacheMeasurement(
         requested_pairs=len(trips),
         routed_pairs=cold_pairs,
         unroutable_pairs=int(cold_report["unroutable_pairs"]),
+        source_nodes=sources,
+        routed_pairs_per_source=cold_pairs / sources if sources else None,
         cold_seconds=cold_seconds,
         cold_seconds_per_pair=cold_seconds / cold_pairs if cold_pairs else None,
         cold_pairs_computed=int(cold_report["pairs_computed"]),

@@ -84,6 +84,13 @@ def _print_measurement(
         f"{measurement.warm_pairs_cached:,} cached "
         f"({measurement.warm_cache_hit_rate:.1%} hit rate)"
     )
+    if measurement.source_nodes:
+        seconds_per_source = measurement.cold_seconds / measurement.source_nodes
+        print(
+            f"Source nodes: {measurement.source_nodes:,}; "
+            f"{measurement.routed_pairs_per_source:.1f} routed pairs per source; "
+            f"{seconds_per_source:.6f} s per source on a cold pass"
+        )
     print(f"Routes avoided on warm replay: {measurement.warm_pairs_cached:,}")
     print(
         f"Cache retained: {measurement.cache_entries:,} routes, "
