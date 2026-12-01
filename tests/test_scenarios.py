@@ -80,8 +80,17 @@ def test_scenario_runner_routes_proposed_stations_and_repeats_exactly(
         return demand(stations, population, scenario=scenario, **params)
 
     monkeypatch.setattr(runner, "generate_synthetic_trips", capture_stations)
-    first = run_all_scenarios(config, **scenario_inputs)
+    seen = []
+    first = run_all_scenarios(config, **scenario_inputs, progress=lambda *args: seen.append(args))
     second = run_all_scenarios(config, **scenario_inputs)
+    assert seen[0] == ("baseline", 0, 1)
+    assert seen[-1] == ("scoring", 1, 1)
+    assert {stage for stage, _, _ in seen} == {*SCENARIOS, "scoring"}
+    assert all(0 <= done <= total for _, done, total in seen)
+    for stage in (*SCENARIOS, "scoring"):
+        first_update = next(item for item in seen if item[0] == stage)
+        assert first_update == (stage, 0, 1)
+        assert any(s == stage and done == total for s, done, total in seen)
     assert set(first) == {"trip_matrix", "routes", "edge_scores", "corridors"}
     for name, table in first.items():
         validate_table(table, name)

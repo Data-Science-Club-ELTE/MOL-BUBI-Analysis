@@ -3,7 +3,7 @@
 import json
 import math
 import numbers
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import geopandas as gpd
@@ -141,10 +141,14 @@ def run_all_scenarios(
     station_candidates: pd.DataFrame,
     population: pd.DataFrame,
     edges: gpd.GeoDataFrame,
+    progress: Callable[[str, int, int], None] | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Run demand, routing, and scoring for all three station sets with shared parameters.
 
     Return trip_matrix, routes, edge_scores, and corridors, each with a scenario column.
+
+    ``progress`` is called as ``progress(stage, done, total)`` while a stage runs, where
+    stage is the scenario name or ``scoring``. Every stage ends with ``done == total``.
     """
     _validate_scenario_config(config)
     params = scenario_run_params_from_config(config)
@@ -160,6 +164,8 @@ def run_all_scenarios(
     trip_tables = []
     route_tables = []
     for scenario, scenario_stations in station_sets.items():
+        if progress is not None:
+            progress(scenario, 0, 1)
         trips = TripMatrixSchema.validate(
             generate_synthetic_trips(
                 scenario_stations,
@@ -171,16 +177,36 @@ def run_all_scenarios(
                 walk_threshold_m=params["walk_coverage_threshold_m"],
             )
         )
+        reported = []
+        route_progress = None
+        if progress is not None:
+
+            def route_progress(done: int, total: int, stage: str = scenario) -> None:
+                reported.append(done)
+                progress(stage, done, total)
+
         routes, _ = route_station_pairs(
-            graph, trips, scenario_stations, alpha=alpha, route_cache=route_cache, edges=edges
+            graph,
+            trips,
+            scenario_stations,
+            alpha=alpha,
+            route_cache=route_cache,
+            edges=edges,
+            progress=route_progress,
         )
+        if progress is not None and not reported:
+            progress(scenario, 1, 1)
         trip_tables.append(trips)
         routes = routes.assign(edges=routes["edges"].map(_normalize_route_edges))
         route_tables.append(RoutesSchema.validate(routes))
 
+    if progress is not None:
+        progress("scoring", 0, 1)
     routes = pd.concat(route_tables, ignore_index=True)
     volumes = calculate_edge_route_volumes(routes)
     scores = detect_gaps_and_score_edges(edges, volumes)
+    if progress is not None:
+        progress("scoring", 1, 1)
     return {
         "trip_matrix": pd.concat(trip_tables, ignore_index=True),
         "routes": routes,
