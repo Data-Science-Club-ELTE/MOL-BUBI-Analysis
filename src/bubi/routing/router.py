@@ -6,6 +6,8 @@ import itertools
 import json
 import logging
 import math
+import multiprocessing
+from collections.abc import Callable
 from typing import Any, Optional
 
 import geopandas as gpd
@@ -22,6 +24,9 @@ logger = logging.getLogger(__name__)
 # per source, the single-pair search is cheaper.
 MIN_GROUPED_TARGETS = 64
 DEFAULT_NO_LANE_PENALTY = 0.05
+
+# Worker processes receive the graph once through the pool initializer.
+_WORKER_GRAPH: Optional[nx.MultiDiGraph] = None
 
 
 def compute_edge_weight(
@@ -196,6 +201,96 @@ def _shortest_path_edges(
     return _edge_ids_for_path(graph, node_path)
 
 
+def _routes_from_source(
+    graph: nx.MultiDiGraph,
+    source: str,
+    targets: list[str],
+) -> dict[tuple[str, str], list[str]]:
+    """Route every target of one source, grouped when the group is large enough."""
+    routes: dict[tuple[str, str], list[str]] = {}
+    if len(targets) < MIN_GROUPED_TARGETS:
+        for target in targets:
+            edge_list = _shortest_path_edges(graph, source, target)
+            if edge_list is not None:
+                routes[(source, target)] = edge_list
+        return routes
+
+    predecessors, _distances = nx.dijkstra_predecessor_and_distance(graph, source, weight="weight")
+    for target in targets:
+        node_path = _path_from_predecessors(predecessors, source, target)
+        if node_path is not None:
+            routes[(source, target)] = _edge_ids_for_path(graph, node_path)
+    return routes
+
+
+def _init_worker(graph: nx.MultiDiGraph) -> None:
+    """Hand the graph to a pool worker once, instead of pickling it per task."""
+    global _WORKER_GRAPH
+    _WORKER_GRAPH = graph
+
+
+def _pool_context() -> multiprocessing.context.BaseContext:
+    """Prefer ``fork``: children then share the parent's graph instead of unpickling a copy.
+
+    Six workers each unpickling the 75 MB freeze cost minutes of swap on a 16 GB
+    laptop. Platforms without ``fork`` fall back to the default start method and
+    receive the graph through :func:`_init_worker`.
+    """
+    try:
+        return multiprocessing.get_context("fork")
+    except ValueError:
+        return multiprocessing.get_context()
+
+
+def _worker_routes_from_source(task: tuple[str, list[str]]) -> dict[tuple[str, str], list[str]]:
+    """Pool entry point; the graph arrives from :func:`_init_worker` or the fork."""
+    source, targets = task
+    return _routes_from_source(_WORKER_GRAPH, source, targets)
+
+
+def _route_pending(
+    graph: nx.MultiDiGraph,
+    pending: dict[str, set[str]],
+    *,
+    workers: int = 1,
+    progress: Callable[[int, int], None] | None = None,
+) -> dict[tuple[str, str], list[str]]:
+    """Route the pending sources, in worker processes when ``workers > 1``.
+
+    Work is split by source, not by pair, so every task pays one Dijkstra for all of
+    its destinations.  Process start costs are amortised by the multi-second turns;
+    threads do not help because NetworkX runs in pure Python.
+    """
+    tasks = [(source, sorted(targets)) for source, targets in pending.items()]
+    routes: dict[tuple[str, str], list[str]] = {}
+    if not tasks:
+        return routes
+    if workers <= 1 or len(tasks) == 1:
+        for done, task in enumerate(tasks, start=1):
+            routes.update(_routes_from_source(graph, *task))
+            if progress is not None:
+                progress(done, len(tasks))
+        return routes
+
+    context = _pool_context()
+    forked = context.get_start_method() == "fork"
+    # Forked children inherit this assignment; the initializer covers spawn and forkserver.
+    global _WORKER_GRAPH
+    _WORKER_GRAPH = graph
+    with context.Pool(
+        processes=min(workers, len(tasks)),
+        initializer=None if forked else _init_worker,
+        initargs=() if forked else (graph,),
+    ) as pool:
+        for done, task_routes in enumerate(
+            pool.imap_unordered(_worker_routes_from_source, tasks, chunksize=1), start=1
+        ):
+            routes.update(task_routes)
+            if progress is not None:
+                progress(done, len(tasks))
+    return routes
+
+
 def route_station_pairs(
     graph: nx.MultiDiGraph,
     df_trips: pd.DataFrame,
@@ -205,6 +300,8 @@ def route_station_pairs(
     edges: Optional[gpd.GeoDataFrame] = None,
     max_snap_distance_m: float = DEFAULT_MAX_SNAP_DISTANCE_M,
     no_lane_penalty: float = DEFAULT_NO_LANE_PENALTY,
+    workers: int = 1,
+    progress: Callable[[int, int], None] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Compute slope- and lane-aware shortest paths for trip pairs and aggregate volume.
 
@@ -227,6 +324,10 @@ def route_station_pairs(
             sit more than the default 200 m from a node.
         no_lane_penalty: Relative weight penalty added to edges without a dedicated
             bike lane (only used if graph lacks ``weight`` attrs). Default ``0.05``.
+        workers: Number of worker processes routing sources in parallel. ``1`` keeps
+            everything in this process; raise it to use more CPU cores.
+        progress: Called as ``progress(sources_done, sources_total)`` after each
+            source finishes, for callers that print a progress line.
 
     Returns:
         Tuple of (pd.DataFrame adhering to RoutesSchema, routing_report_dict).
@@ -252,9 +353,6 @@ def route_station_pairs(
         )
     )
 
-    # --- unroutable report --------------------------------------------------------
-    report = unroutable_report(graph, df_trips, snapped)
-
     # --- routing ------------------------------------------------------------------
     route_rows: list[dict[str, Any]] = []
     initial_cache = set(route_cache)
@@ -269,26 +367,15 @@ def route_station_pairs(
             continue
         pending.setdefault(src, set()).add(dst)
 
-    computed: set[tuple[str, str]] = set()
-    for source, targets in pending.items():
-        if len(targets) < MIN_GROUPED_TARGETS:
-            for target in sorted(targets):
-                edge_list = _shortest_path_edges(graph, source, target)
-                if edge_list is None:
-                    continue
-                route_cache[(source, target)] = edge_list
-                computed.add((source, target))
-            continue
+    new_routes = _route_pending(graph, pending, workers=workers, progress=progress)
+    route_cache.update(new_routes)
 
-        predecessors, _ = nx.dijkstra_predecessor_and_distance(graph, source, weight="weight")
-        for target in sorted(targets):
-            node_path = _path_from_predecessors(predecessors, source, target)
-            if node_path is None:
-                continue
-            route_cache[(source, target)] = _edge_ids_for_path(graph, node_path)
-            computed.add((source, target))
+    # --- unroutable report --------------------------------------------------------
+    # Anything the router could not reach is unroutable, so reuse its reachability
+    # instead of walking the graph once more per source.
+    report = unroutable_report(graph, df_trips, snapped, routed_pairs=set(route_cache))
 
-    pairs_computed = len(computed)
+    pairs_computed = len(new_routes)
     pairs_cached = 0
     emitted: set[tuple[str, str]] = set()
     for _, row in df_trips.iterrows():
@@ -339,6 +426,7 @@ def route_station_pairs(
         "pairs_computed": pairs_computed,
         "pairs_cached": pairs_cached,
         "missing_grade_edges": missing_grade_edges,
+        "workers": workers,
     }
 
     logger.info(

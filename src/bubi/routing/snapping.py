@@ -14,6 +14,7 @@ import logging
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import shapely
 
 ANALYSIS_CRS = "EPSG:23700"
 EXCHANGE_CRS = "EPSG:4326"
@@ -70,28 +71,45 @@ def snap_stations(
     return snapped
 
 
-def _split_edge_id(edge_id: str) -> tuple[str, str]:
-    """The ``u`` and ``v`` node ids of an ``edge_id`` of the form ``u-v-key``."""
-    parts = str(edge_id).split("-")
-    if len(parts) != 3:
-        raise ValueError(f"edge_id must look like 'u-v-key', got {edge_id!r}")
-    return parts[0], parts[1]
+def _split_edge_ids(edges: gpd.GeoDataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """The ``u`` and ``v`` node ids of every ``edge_id`` of the form ``u-v-key``."""
+    parts = edges["edge_id"].astype(str).str.split("-", n=2, expand=True)
+    if parts.shape[1] != 3 or parts.isna().any().any():
+        bad = parts.isna().any(axis=1)
+        first_bad = str(edges["edge_id"].to_numpy()[bad.to_numpy().argmax()])
+        raise ValueError(f"edge_id must look like 'u-v-key', got {first_bad!r}")
+    return parts[0].to_numpy(), parts[1].to_numpy()
 
 
 def _nodes(edges: gpd.GeoDataFrame) -> tuple[list[str], np.ndarray, np.ndarray]:
-    """Node ids and their EPSG:23700 coordinates, read off the ends of the edge lines."""
-    lonlat: dict[str, tuple[float, float]] = {}
-    for edge_id, line in zip(edges["edge_id"], edges.geometry):
-        u, v = _split_edge_id(edge_id)
-        first, last = line.coords[0], line.coords[-1]
-        lonlat.setdefault(u, (first[0], first[1]))
-        lonlat.setdefault(v, (last[0], last[1]))
-    if not lonlat:
+    """Node ids and their EPSG:23700 coordinates, read off the ends of the edge lines.
+
+    One vectorised pass over the 744k frozen edges: pulling every coordinate to Python
+    would cost several seconds of the route build for 370k unique nodes.
+    """
+    if len(edges) == 0:
         raise ValueError("edges table is empty: there are no nodes to snap to")
 
+    u_ids, v_ids = _split_edge_ids(edges)
+    geometries = edges.geometry.to_numpy()
+    coords = shapely.get_coordinates(geometries)
+    counts = shapely.get_num_coordinates(geometries)
+    ends = np.cumsum(counts)
+
+    # Alternate u, v per edge so the first-seen node order matches the edge order.
+    node_ids = np.empty(2 * len(edges), dtype=object)
+    node_ids[0::2] = u_ids
+    node_ids[1::2] = v_ids
+    node_xy = np.empty((2 * len(edges), 2))
+    node_xy[0::2] = coords[ends - counts]
+    node_xy[1::2] = coords[ends - 1]
+
+    frame = pd.DataFrame({"node_id": node_ids, "x": node_xy[:, 0], "y": node_xy[:, 1]})
+    frame = frame.drop_duplicates(subset="node_id", keep="first").reset_index(drop=True)
+
     crs = edges.crs if edges.crs is not None else EXCHANGE_CRS
-    x, y = _project([p[0] for p in lonlat.values()], [p[1] for p in lonlat.values()], crs)
-    return list(lonlat), x, y
+    x, y = _project(frame["x"].to_numpy(), frame["y"].to_numpy(), crs)
+    return frame["node_id"].tolist(), x, y
 
 
 def _project(x, y, crs) -> tuple[np.ndarray, np.ndarray]:

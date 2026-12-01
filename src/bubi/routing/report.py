@@ -31,12 +31,20 @@ class UnroutableReport:
 
 
 def unroutable_report(
-    graph: nx.Graph, trips: pd.DataFrame, snapped: pd.DataFrame
+    graph: nx.Graph,
+    trips: pd.DataFrame,
+    snapped: pd.DataFrame,
+    routed_pairs: set[tuple[str, str]] | None = None,
 ) -> UnroutableReport:
     """Count the unroutable pairs of a trip matrix and the trips that would be dropped.
 
     ``trips`` is a trip matrix (see ``TripMatrixSchema``) and ``snapped`` is the result of
     ``snap_stations``. ``graph`` must use the same node ids, which are the strings in ``edge_id``.
+
+    Pass ``routed_pairs`` (the ``(source_node, target_node)`` keys the router already found a
+    path for) to reuse that reachability instead of walking the graph again: one
+    ``nx.descendants`` call per source costs minutes on the frozen graph and repeats what
+    routing just proved.
     """
     flagged = set(snapped.loc[snapped["too_far"], "station_id"])
     ok = snapped[~snapped["too_far"]]
@@ -49,6 +57,8 @@ def unroutable_report(
         if start not in node_of or end not in node_of:
             return STATION_UNKNOWN
         a, b = node_of[start], node_of[end]
+        if routed_pairs is not None:
+            return None if (a, b) in routed_pairs else NO_PATH
         if not (graph.has_node(a) and graph.has_node(b)):
             return NO_PATH
         if a not in reachable:

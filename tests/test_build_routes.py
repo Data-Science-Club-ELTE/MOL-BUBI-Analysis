@@ -43,6 +43,15 @@ def test_build_routes_on_fixtures():
     assert report["routed_pairs"] == len(validated)
 
 
+def test_available_workers_follows_the_cpu_count(monkeypatch):
+    """The default worker count is read from the CPU, never hard-coded."""
+    monkeypatch.setattr(br.os, "process_cpu_count", lambda: 8, raising=False)
+    assert br.available_workers() == 8
+
+    monkeypatch.setattr(br.os, "process_cpu_count", lambda: None, raising=False)
+    assert br.available_workers() == 1
+
+
 def test_write_routes_round_trips_through_the_schema(tmp_path):
     routes = load_contract_table("routes", FIXTURES / "sample_routes.parquet")
     path = tmp_path / "routes.parquet"
