@@ -112,40 +112,39 @@ def calculate_edge_route_volumes(
     if df_routes.empty:
         return _empty_volumes()
 
-    work = pd.DataFrame(
-        {
-            "route_row": np.arange(len(df_routes)),
-            "scenario": df_routes["scenario"].to_numpy(),
-            "edge_id": [_parse_edge_list(cell) for cell in df_routes["edges"]],
-            "trip_count": trip_count.to_numpy(dtype="float64"),
-        }
-    )
-    work = work[work["trip_count"] > 0]
-
-    # One row per (route, edge traversal); empty edge lists become NaN and are dropped.
-    work = work.explode("edge_id", ignore_index=True).dropna(subset=["edge_id"])
-    if work.empty:
+    counts = trip_count.to_numpy(dtype="float64")
+    keep = counts > 0
+    if not keep.any():
         return _empty_volumes()
 
-    bad_ids = work.loc[~work["edge_id"].str.fullmatch(_EDGE_ID_PATTERN), "edge_id"]
-    if not bad_ids.empty:
-        raise ValueError(
-            "edge IDs must be directed 'u-v-key' IDs; "
-            f"invalid examples: {bad_ids.unique()[:5].tolist()}"
-        )
+    # Keep only integer scenario codes and an order array. Converting the Arrow-backed
+    # edge strings to NumPy or sorting a frame that contains them would materialise every
+    # route path as a Python object, which costs gigabytes at city scale.
+    scenario_codes, scenario_names = pd.factorize(df_routes["scenario"], sort=True)
+    positions = np.flatnonzero(keep)
+    order = positions[np.lexsort((counts[positions], scenario_codes[positions]))]
+    edge_cells = df_routes["edges"].array
 
-    # Counting rule 2: each route counts once per distinct directed edge.
-    work = work.drop_duplicates(subset=["route_row", "edge_id"])
+    totals: dict[tuple[int, str], float] = {}
+    for position in order:
+        scenario_code = int(scenario_codes[position])
+        # Counting rule 2: each route counts once per distinct directed edge.
+        for edge_id in dict.fromkeys(_parse_edge_list(edge_cells[position])):
+            if not _EDGE_ID_PATTERN.fullmatch(edge_id):
+                raise ValueError(
+                    f"edge IDs must be directed 'u-v-key' IDs; invalid examples: {[edge_id]}"
+                )
+            key = (scenario_code, edge_id)
+            totals[key] = totals.get(key, 0.0) + counts[position]
 
-    # Sort before summing so float addition does not depend on route row order.
-    work = work.sort_values(
-        ["scenario", "edge_id", "trip_count"], kind="mergesort", ignore_index=True
-    )
-
-    volumes = (
-        work.groupby(["scenario", "edge_id"], as_index=False, sort=False)["trip_count"]
-        .sum()
-        .rename(columns={"trip_count": "volume"})
+    if not totals:
+        return _empty_volumes()
+    volumes = pd.DataFrame(
+        [
+            (scenario_names[scenario_code], edge_id, volume)
+            for (scenario_code, edge_id), volume in totals.items()
+        ],
+        columns=VOLUME_OUTPUT_COLUMNS,
     )
     volumes = volumes.sort_values(
         ["scenario", "volume", "edge_id"],
