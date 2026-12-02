@@ -19,6 +19,7 @@ from streamlit.testing.v1 import AppTest
 from bubi.dashboard.app import (
     LANE_COLOR,
     NO_LANE_COLOR,
+    POPULATION_MAX_OPACITY,
     ROUTE_COLORS,
     ROUTE_FIELDS,
     ROUTE_LEVELS,
@@ -36,6 +37,7 @@ from bubi.dashboard.app import (
     legend_html,
     map_bounds,
     offset_line,
+    population_opacity,
     route_volume_layer,
     route_volume_per_edge,
     shift_right,
@@ -425,6 +427,14 @@ def test_map_opens_on_every_station_and_edge(fixtures_dir: Path):
 
 def test_map_bounds_without_data_is_none():
     assert map_bounds(None, None) is None
+
+
+def test_population_opacity_runs_from_nothing_to_the_maximum():
+    assert population_opacity(0.0, 5_000.0) == 0.0
+    assert population_opacity(2_500.0, 5_000.0) == pytest.approx(0.45)
+    assert population_opacity(5_000.0, 5_000.0) == pytest.approx(POPULATION_MAX_OPACITY)
+    assert population_opacity(9_000.0, 5_000.0) == pytest.approx(POPULATION_MAX_OPACITY)
+    assert population_opacity(10.0, 0.0) == 0.0
 
 
 # ---------------------------------------------------------------- app

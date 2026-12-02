@@ -57,6 +57,8 @@ GAP_COLOR = "#e8590c"  # priority corridor (gap)
 STATION_COLOR = "#1c7ed6"
 PROPOSED_COLOR = "#2b8a3e"
 POPULATION_COLOR = "#f08c00"
+# The densest cell is opaque enough to stand out and still lets the street network show through.
+POPULATION_MAX_OPACITY = 0.9
 
 
 def _hex_gradient(light: str, dark: str, n: int) -> tuple[str, ...]:
@@ -439,6 +441,16 @@ def map_bounds(
     return [[min(lats), min(lons)], [max(lats), max(lons)]]
 
 
+def population_opacity(people: float, max_people: float) -> float:
+    """Fill opacity for one population cell, from 0 (nobody lives there) to the maximum.
+
+    A linear ramp in people, so the darkest cells are the ones with the most people.
+    """
+    if max_people <= 0:
+        return 0.0
+    return min(POPULATION_MAX_OPACITY, POPULATION_MAX_OPACITY * max(0.0, people) / max_people)
+
+
 # ---------------------------------------------------------------- legend
 
 
@@ -450,7 +462,7 @@ def _line_swatch(color: str, weight: float) -> str:
 
 
 def _gradient_swatch(colors: tuple[str, ...] | list[str]) -> str:
-    """A light-to-dark bar standing for a continuous scale."""
+    """A bar standing for a continuous scale, from its left end to its right end."""
     return (
         '<span style="display:inline-block;width:22px;height:10px;border-radius:2px;'
         f"background:linear-gradient(to right,{','.join(colors)})"
@@ -466,11 +478,11 @@ def _dot_swatch(color: str) -> str:
     )
 
 
-def _area_swatch(color: str) -> str:
-    return (
-        f'<span style="display:inline-block;width:14px;height:10px;background:{color}66;'
-        f'border:1px solid {color};vertical-align:middle"></span>'
-    )
+def _fill_swatch(color: str, alphas: tuple[float, ...] = (0.0, 0.3, 0.6, 1.0)) -> str:
+    """A bar of one hue at increasing opacity, for a scale drawn by fill strength."""
+    r, g, b = (int(color[i : i + 2], 16) for i in (1, 3, 5))
+    stops = [f"rgba({r},{g},{b},{alpha})" for alpha in alphas]
+    return _gradient_swatch(stops)
 
 
 def legend_html(entries: list[tuple[str, str]], note: str = "") -> str:
@@ -660,16 +672,21 @@ def build_map(
                 if cell_center(row["cell_id"]) is None:
                     skipped += 1
                     continue
+                opacity = population_opacity(row["population"], max_pop)
+                if opacity <= 0:
+                    continue  # nobody lives here, so the cell would be invisible anyway
                 folium.Polygon(
                     locations=h3.cell_to_boundary(row["cell_id"]),
                     color=POPULATION_COLOR,
                     weight=0.5,
+                    opacity=opacity,
                     fill=True,
-                    fill_opacity=0.15 + 0.5 * row["population"] / max_pop,
+                    fill_opacity=opacity,
                     tooltip=f"Population: {row['population']:.0f}",
                 ).add_to(layer)
             layer.add_to(fmap)
-            legend.append((_area_swatch(POPULATION_COLOR), "Population (darker = more people)"))
+            swatch = _fill_swatch(POPULATION_COLOR, (0.05, 0.35, 0.65, POPULATION_MAX_OPACITY))
+            legend.append((swatch, "Population (darker = more people)"))
             if skipped:
                 notes.append(
                     f"{skipped} population cell(s) have an invalid H3 id and are not drawn."
