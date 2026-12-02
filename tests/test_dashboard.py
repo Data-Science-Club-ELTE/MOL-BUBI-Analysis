@@ -19,7 +19,9 @@ from streamlit.testing.v1 import AppTest
 from bubi.dashboard.app import (
     LANE_COLOR,
     NO_LANE_COLOR,
+    ROUTE_COLORS,
     ROUTE_FIELDS,
+    ROUTE_LEVELS,
     ROUTE_WEIGHTS,
     LaneStatusLayer,
     MapLegend,
@@ -39,7 +41,7 @@ from bubi.dashboard.app import (
     shift_right,
     station_candidates_export_csv,
     station_candidates_geojson,
-    volume_classes,
+    volume_levels,
     write_scenario_exports,
 )
 from bubi.dashboard.data import (
@@ -512,28 +514,29 @@ def test_route_volume_counts_a_repeated_edge_once():
     assert route_volume_per_edge(routes)["a-b-0"] == 10.0
 
 
-def test_volume_classes_split_at_quartiles_and_label_real_ranges():
-    classes, labels = volume_classes(np.array([1.0, 2.0, 3.0, 4.0, 100.0]))
-    assert classes.tolist() == [0, 0, 1, 2, 3]
-    assert labels == ["1–2", "3", "4", "100"]
+def test_volume_levels_run_from_lightest_to_darkest_with_volume():
+    levels = volume_levels(np.array([1.0, 2.0, 3.0, 4.0, 100.0]))
+    assert levels[0] == 0
+    assert levels[-1] == ROUTE_LEVELS - 1
+    assert levels.tolist() == sorted(levels.tolist())
 
 
-def test_volume_classes_skip_quartiles_with_no_volume_between_them():
-    classes, labels = volume_classes(np.array([20.0, 300.0]))
-    assert classes.tolist() == [0, 1]
-    assert labels == ["20", "300"]
+def test_volume_levels_put_equal_volumes_on_one_level():
+    levels = volume_levels(np.array([7.0, 7.0, 7.0]))
+    assert levels.tolist() == [ROUTE_LEVELS - 1] * 3
 
 
-def test_volume_class_labels_never_round_small_volumes_to_zero():
-    _, labels = volume_classes(np.array([0.3, 0.4, 2.0, 2.5, 12.4, 1234.0]))
-    assert labels[0].startswith("0.3")
-    assert labels[-1].endswith("1,234")
+def test_volume_levels_rank_volumes_so_one_outlier_does_not_flatten_the_scale():
+    # A linear scale would leave all five small edges at level 0.
+    levels = volume_levels(np.array([1.0, 2.0, 3.0, 4.0, 5.0, 1_000_000.0]))
+    assert levels[4] > ROUTE_LEVELS // 4
+    assert levels[-1] == ROUTE_LEVELS - 1
 
 
-def test_volume_classes_of_one_value_is_one_class():
-    classes, labels = volume_classes(np.array([7.0, 7.0]))
-    assert classes.tolist() == [0, 0]
-    assert labels == ["7"]
+def test_route_gradient_runs_from_the_lightest_to_the_darkest_purple():
+    assert ROUTE_COLORS[0] == "#9775fa"
+    assert ROUTE_COLORS[-1] == "#4527a0"
+    assert len(set(ROUTE_COLORS)) == ROUTE_LEVELS
 
 
 def test_route_layer_has_one_feature_per_used_direction():
@@ -550,7 +553,7 @@ def test_route_layer_colour_and_width_grow_with_volume():
         route_volume_layer(two_way_street(False, False), street_routes(300, 20))
     )
     busy, quiet = features["a-b-0"]["step"], features["b-a-0"]["step"]
-    assert busy > quiet  # later steps are darker in ROUTE_RAMP and wider in ROUTE_WEIGHTS
+    assert busy > quiet  # later steps are darker in ROUTE_COLORS and wider in ROUTE_WEIGHTS
     assert ROUTE_WEIGHTS[busy] > ROUTE_WEIGHTS[quiet]
 
 
