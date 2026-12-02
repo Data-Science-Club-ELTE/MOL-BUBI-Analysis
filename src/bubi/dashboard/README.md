@@ -105,6 +105,12 @@ explains that each direction of a street is drawn on its own side.
 
 Proposed-station markers sit on the centre of their H3 cell (`h3.cell_to_latlng`).
 
+### Population cells
+
+Each H3 cell is drawn as one orange polygon whose fill and outline opacity are linear in its
+population: a cell with nobody in it is not drawn at all, and the city's densest cell reaches 0.9
+opacity (`POPULATION_MAX_OPACITY`). Hovering a drawn cell shows its population.
+
 ### Scenario comparison maps
 
 The three small maps leave out the street layer, so the city network is drawn once per page instead
