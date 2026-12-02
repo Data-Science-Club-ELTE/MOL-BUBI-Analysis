@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=REPO_ROOT / "config/default_config.yaml")
     parser.add_argument("--fixtures", action="store_true", help="use only the four sample inputs")
-    parser.add_argument("--output-dir", type=Path, default=REPO_ROOT / "outputs/scenarios")
+    parser.add_argument("--output-dir", type=Path, default=REPO_ROOT / "data/processed")
     args = parser.parse_args(argv)
 
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
@@ -54,7 +54,13 @@ def main(argv: list[str] | None = None) -> None:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output_dir) as scratch:
         staged = [
-            save_contract_table(table, name, Path(scratch) / f"{name}.parquet")
+            save_contract_table(
+                table,
+                name,
+                Path(scratch) / f"{name}.parquet",
+                compression="zstd",
+                compression_level=9,
+            )
             for name, table in tables.items()
         ]
         for path in staged:

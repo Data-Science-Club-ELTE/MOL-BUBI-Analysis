@@ -1,5 +1,6 @@
 """Scenario orchestration and comparative analysis."""
 
+import gc
 import json
 import math
 import numbers
@@ -210,6 +211,11 @@ def run_all_scenarios(
         progress("routing", 1, 1)
     routes = routes.assign(edges=routes["edges"].map(_normalize_route_edges))
     routes = RoutesSchema.validate(routes)
+    # The graph is only needed for routing and is several GB at city scale. Holding it
+    # through scoring, which also needs the full multi-scenario routes table, is enough
+    # to exhaust memory on a laptop.
+    del graph
+    gc.collect()
 
     if progress is not None:
         progress("scoring", 0, 1)

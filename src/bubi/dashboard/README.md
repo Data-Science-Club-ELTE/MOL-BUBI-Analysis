@@ -55,10 +55,11 @@ The dashboard works immediately out of the box using `tests/fixtures/`:
 | `app.py` | Streamlit page following the wireframe: scenario selector, basemap choice, layer toggles, run parameters, metrics, full-width map, detail panel under the map, one small map per scenario, tables and CSV export |
 
 **Data source.** Each table is read from `data/processed/<table>.parquet` if it exists, otherwise
-from `tests/fixtures/sample_<table>.parquet`. Every table read from test data is listed in the notes
-under the map, and the data-mode badge says "pipeline outputs + sample fixtures" when the two are
-mixed. Set `BUBI_DATA_DIR=/some/folder` to read every table from one folder instead (the tests use
-this).
+from `tests/fixtures/sample_<table>.parquet`. The processed `routes`, `edge_scores`, `corridors`
+and `trip_matrix` tables hold all three scenarios after the `scenarios` stage. Every table read
+from test data is listed in the notes under the map, and the data-mode badge says "pipeline
+outputs + sample fixtures" when the two are mixed. Set `BUBI_DATA_DIR=/some/folder` to read every
+table from one folder instead (the tests use this).
 
 **Error handling.** If `stations` or `edges` is missing or invalid, the app shows a red error box
 naming the table and file and stops. If an optional table (`population`, `station_candidates`,
@@ -260,3 +261,62 @@ stations) with `make measure-dashboard MEASURE_ARGS="--edges data/processed/edge
 A cold headless Streamlit startup (`AppTest`) from `data/processed/` (using `edges.parquet`,
 `stations.parquet`, `population.parquet`, and fixture fallbacks for the unproduced downstream tables)
 completes in 5.36 s with zero errors.
+
+---
+
+## 8. Week 5: Scenario Difference Layers and Comparison Panel
+
+Turn on **Show difference vs baseline** in the sidebar to compare an expansion scenario with
+`baseline`. The option is disabled on `baseline` because there is no difference to show.
+
+### One state object
+
+`build_scenario_summary()` in `comparison.py` reads the loaded tables once and returns one
+`ScenarioSummary` holding the comparison view, every robust/station-dependent label, the newly
+served population cells, the corridors absent from the baseline top-k and the comparison table.
+The page caches it per data version and per walk-coverage distance. Switching scenario only selects
+a key from that object, so the map, panel and table cannot show layers from different scenarios.
+
+Corridors are matched across scenarios by directed edge ID, never by `corridor_id`, because
+corridor IDs restart in every scenario.
+
+### Difference layers
+
+| What | How |
+|---|---|
+| New corridors | When the difference toggle is on, the main map draws only the top-k corridors of the active scenario whose edges are not all in the baseline top-k, in pink. The layer name and a caption under the map state the count. |
+| New proposed stations | Proposed-station markers change colour and their tooltip prefix changes to "new: proposed". |
+| Robust labels | Every corridor tooltip carries its `robust` or `station_dependent` label. The Top corridors tab adds a `robustness` column. |
+| Scenario maps | When the difference toggle is on, the three small maps colour corridors blue and solid for robust, orange and dashed for station-dependent. |
+| Difference count | The metrics bar, the new-corridors legend, the caption under the map and the comparison table all show how many corridors differ from baseline. |
+
+### Comparison table
+
+The panel shows one row per scenario with absolute counts and per-person numbers side by side:
+
+| Column | Meaning |
+|---|---|
+| proposed stations, corridors | Selected candidates and corridors in the scenario. |
+| new corridors vs baseline | Top-k corridors whose edges are not all in the baseline top-k. |
+| corridor km | Kilometres of top-k corridor edges that still have no dedicated lane. |
+| synthetic trips | Synthetic demand in the scenario (D5). |
+| newly served people (M1) | Residents within the walk-coverage distance of a proposed station and outside the existing station catchment, measured straight-line in EPSG:23700 (D15). |
+| demand per newly served person (M11) | Synthetic trip change against baseline divided by M1. A dash on baseline, where the ratio is undefined. |
+| newly served per corridor km (M6) | M1 divided by corridor km. A dash when either is zero. |
+| robust top-k edge share (M13) | Share of the scenario's top-k edges that are robust across all three scenarios. |
+
+### Load time
+
+Each small scenario map is timed while it is built, and the comparison panel states that time per
+scenario (for example `lane_aware: 0.01 s`). On 2026-12-01 the fixture-scale data took about
+0.30 s to build the shared summary and 0.01 s or less per scenario map on a laptop. The full
+Budapest network needs its own measurement once `corridors` and `edge_scores` are produced by the
+pipeline; the existing measurements in section 4 cover the street layer.
+
+### Demo notice
+
+The top-right notice always states that results are synthetic (D5). It also names the data source:
+"fixture-scale sample data" when any table comes from `tests/fixtures/`, "pipeline outputs" when
+all tables are pipeline output, or a mix of the two. Issue #15 (frozen Budapest edges) merged on
+2026-11-22, so the notice no longer says "until #15 merges"; it describes what the app actually
+loaded.

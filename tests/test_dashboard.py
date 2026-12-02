@@ -46,6 +46,12 @@ from bubi.dashboard.app import (
     volume_levels,
     write_scenario_exports,
 )
+from bubi.dashboard.comparison import (
+    ScenarioSummary,
+    build_scenario_summary,
+    corridors_absent_from_baseline,
+    newly_served_population_cells,
+)
 from bubi.dashboard.data import (
     DATA_DIR_ENV,
     OPTIONAL_TABLES,
@@ -894,3 +900,142 @@ def test_app_starts_cleanly_from_processed_tables(monkeypatch):
     at = _run_app(monkeypatch, None)
     assert not at.exception
     assert not at.error
+
+
+# ---------------------------------------------------------------- week 5: scenario difference
+
+
+def test_newly_served_cells_exclude_existing_catchment():
+    cell = h3.latlng_to_cell(47.4979, 19.0402, 9)
+    far_cell = h3.latlng_to_cell(47.5500, 19.1500, 9)
+    population = pd.DataFrame({"cell_id": [cell, far_cell], "population": [120.0, 80.0]})
+    proposed = pd.DataFrame({"cell_id": [cell]})
+    existing_far = pd.DataFrame({"station_id": ["s1"], "lat": [47.6], "lon": [19.2]})
+
+    served = newly_served_population_cells(population, existing_far, proposed)
+
+    assert served["cell_id"].tolist() == [cell]
+    assert served["population"].sum() == 120.0
+
+
+def test_newly_served_cells_are_empty_when_an_existing_station_covers_them():
+    cell = h3.latlng_to_cell(47.4979, 19.0402, 9)
+    population = pd.DataFrame({"cell_id": [cell], "population": [120.0]})
+    proposed = pd.DataFrame({"cell_id": [cell]})
+    existing = pd.DataFrame({"station_id": ["s1"], "lat": [47.4979], "lon": [19.0402]})
+
+    assert newly_served_population_cells(population, existing, proposed).empty
+
+
+def test_corridors_absent_from_baseline_compare_by_edge_not_corridor_id():
+    corridors = pd.DataFrame(
+        {
+            "scenario": ["baseline", "baseline", "lane_aware", "lane_aware"],
+            "corridor_id": ["corr_bl_01", "corr_bl_02", "corr_la_01", "corr_la_02"],
+            "edge_ids": [["a-b-0"], ["b-c-0"], ["a-b-0"], ["c-d-0"]],
+            "score": [10.0, 5.0, 10.0, 5.0],
+            "rank": [1, 2, 1, 2],
+        }
+    )
+
+    new = corridors_absent_from_baseline(corridors, "lane_aware")
+
+    assert new["corridor_id"].tolist() == ["corr_la_02"]
+    assert new["edge_ids"].tolist() == [["c-d-0"]]
+    assert corridors_absent_from_baseline(corridors, "baseline").empty
+
+
+def test_scenario_summary_reports_absolute_and_per_person_numbers(fixtures_dir: Path):
+    data = load_dashboard_data(fixtures_dir)
+    summary = build_scenario_summary(data)
+
+    metrics = summary.metrics.set_index("scenario")
+    assert metrics.loc["baseline", "newly served people (M1)"] == 0
+    assert pd.isna(metrics.loc["baseline", "demand per newly served person (M11)"])
+    assert metrics.loc["lane_aware", "newly served people (M1)"] > 0
+    assert metrics.loc["population_only", "newly served people (M1)"] > 0
+    assert pd.notna(metrics.loc["lane_aware", "demand per newly served person (M11)"])
+    assert set(summary.corridor_labels.values()) == {"robust"}
+
+
+def _summary_with_new_corridor(scenario: str, corridor) -> ScenarioSummary:
+    summary = ScenarioSummary(top_k=10, walk_coverage_m=350.0)
+    summary.new_corridors = {
+        name: pd.DataFrame() for name in ("baseline", "lane_aware", "population_only")
+    }
+    summary.new_corridors[scenario] = corridor
+    summary.corridor_labels[(scenario, str(corridor.iloc[0]["corridor_id"]))] = "station_dependent"
+    return summary
+
+
+def test_difference_layer_draws_only_the_active_scenarios_new_corridors(fixtures_dir: Path):
+    data = load_dashboard_data(fixtures_dir)
+    corridors = data.get("corridors")
+    lane_aware = for_scenario(corridors, "lane_aware").head(1)
+    population_only = (
+        for_scenario(corridors, "population_only").head(1).assign(corridor_id="only_population")
+    )
+
+    settings = replace(ALL_LAYERS, scenario="lane_aware", show_diff=True)
+    fmap, notes = build_map(
+        data, settings, summary=_summary_with_new_corridor("lane_aware", lane_aware)
+    )
+
+    layer = next(
+        child
+        for child in fmap._children.values()
+        if getattr(child, "layer_name", None) == "New corridors vs baseline (1)"
+    )
+    assert any(isinstance(child, folium.PolyLine) for child in layer._children.values())
+    assert "station_dependent" in fmap.get_root().render()
+    assert notes == []
+
+    other_map, _ = build_map(
+        data,
+        replace(settings, scenario="population_only"),
+        summary=_summary_with_new_corridor("population_only", population_only),
+    )
+    other_names = {getattr(child, "layer_name", None) for child in other_map._children.values()}
+    assert "New corridors vs baseline (1)" in other_names
+    other_layer = next(
+        child
+        for child in other_map._children.values()
+        if getattr(child, "layer_name", None) == "New corridors vs baseline (1)"
+    )
+    assert any(isinstance(child, folium.PolyLine) for child in other_layer._children.values())
+    assert "only_population" in other_map.get_root().render()
+
+
+def test_difference_toggle_is_enabled_off_baseline_and_runs(monkeypatch, fixtures_dir: Path):
+    at = _run_app(monkeypatch, fixtures_dir)
+    baseline_toggle = next(
+        box for box in at.sidebar.checkbox if box.label == "Show difference vs baseline"
+    )
+    assert baseline_toggle.disabled
+
+    at.sidebar.radio[0].set_value("lane_aware").run()
+    toggle = next(box for box in at.sidebar.checkbox if box.label == "Show difference vs baseline")
+    assert not toggle.disabled
+    toggle.check().run()
+
+    assert not at.exception
+    captions = [c.value for c in at.caption]
+    assert any("Difference vs baseline:" in caption for caption in captions)
+    assert any("Scenario map load time" in caption for caption in captions)
+
+
+def test_demo_notice_names_fixture_scale(monkeypatch, fixtures_dir: Path):
+    at = _run_app(monkeypatch, fixtures_dir)
+
+    assert any("fixture-scale sample data" in w.value for w in at.warning)
+    assert any("fixture-scale" in c.value for c in at.caption)
+
+
+def test_corridor_table_shows_a_robustness_label(monkeypatch, fixtures_dir: Path):
+    at = _run_app(monkeypatch, fixtures_dir)
+
+    corridor_tables = [
+        frame.value for frame in at.dataframe if "robustness" in getattr(frame.value, "columns", [])
+    ]
+    assert corridor_tables
+    assert set(corridor_tables[0]["robustness"]) == {"robust"}

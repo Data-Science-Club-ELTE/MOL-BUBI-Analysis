@@ -218,9 +218,14 @@ def test_scenario_stage_runs_the_runner_and_writes_declared_outputs(tmp_path, co
     expected = rp.build_scenario_comparison_view(tables["edge_scores"], tables["corridors"])
     pd.testing.assert_frame_equal(comparison, expected)
 
-    # The runner is deterministic, so a second run rewrites nothing.
+    # A full rerun rebuilds the baseline trips and derived tables before this stage, so
+    # the scenarios stage writes its combined tables again. The final content must match.
     rerun = _by_stage(rp.run_pipeline(tmp_path, config))
-    assert rerun["scenarios"].status == rp.DONE and not rerun["scenarios"].changed
+    assert rerun["scenarios"].status == rp.DONE
+    for name in rp.SCENARIO_TABLES:
+        rerun_table = pd.read_parquet(tmp_path / rp._scenario_output(name))
+        validate_table(rerun_table, name)
+        pd.testing.assert_frame_equal(rp._comparable(rerun_table), rp._comparable(tables[name]))
 
 
 def test_single_scenario_stage_reads_its_inputs_from_disk(tmp_path, config, monkeypatch):

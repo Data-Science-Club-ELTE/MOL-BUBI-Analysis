@@ -110,9 +110,9 @@ The `stations` stage reads the frozen Futár snapshot named in `config/default_c
 | 7 | `volumes` | `edge_volumes.parquet` | routes |
 | 8 | `scores` | `edge_scores.parquet` | edges, edge_volumes |
 | 9 | `corridors` | `corridors.parquet` | edges, edge_scores |
-| 10 | `scenarios` | `outputs/scenarios/{trip_matrix,routes,edge_scores,corridors}.parquet` and `scenario_comparison.parquet` | stations, station_candidates, population, edges |
+| 10 | `scenarios` | `data/processed/{trip_matrix,routes,edge_scores,corridors}.parquet` and `scenario_comparison.parquet` | stations, station_candidates, population, edges |
 
-The `scenarios` stage calls `run_all_scenarios` and writes the four combined contract tables to `outputs/scenarios/`, one file per table with rows for all three scenarios. It also writes the derived comparison view to `data/processed/scenario_comparison.parquet`. The comparison is not one of the seven contract tables, so the stage validates the four contract tables and writes the view without a contract schema. The earlier `trips` stage still builds the `baseline` scenario only; the scenario stage rebuilds demand, routes, scores and corridors for all three station sets from the same configuration.
+The `scenarios` stage calls `run_all_scenarios` and writes the four combined contract tables to `data/processed/`, one file per table with rows for all three scenarios. It also writes the derived comparison view to `data/processed/scenario_comparison.parquet`. The comparison is not one of the seven contract tables, so the stage validates the four contract tables and writes the view without a contract schema. The earlier `trips` stage still builds the `baseline` scenario only; the scenario stage rebuilds demand, routes, scores and corridors for all three station sets from the same configuration.
 
 A stage whose module is not implemented yet does not fail the run. It reports `BLOCKED` with the issue that owns it, and stages that need its output report `BLOCKED` with that issue too. If a valid output file is already on disk, the stage reports `EXISTING` and later stages use the file. The full list of statuses is in `docs/ingestion_notes.md` §10.4.
 
