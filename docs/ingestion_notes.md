@@ -128,7 +128,7 @@ This runs `scripts/run_pipeline.py`. The script runs these stages in order: `sta
 | `FAILED` | An input is missing or invalid, or the stage raised an error. The detail names the stage and the file. The run stops and the command exits with 1. |
 | `NOT_RUN` | An earlier stage failed. |
 
-`edge_volumes.parquet` is an intermediate table, not one of the seven contract tables. It is validated against the `scenario`, `edge_id` and `volume` columns of `EdgeScoresSchema`. The `trips` stage builds the `baseline` scenario only. The final `scenarios` stage calls `run_all_scenarios`, writes the four combined contract tables to `outputs/scenarios/`, and writes the derived comparison view to `data/processed/scenario_comparison.parquet`.
+`edge_volumes.parquet` is an intermediate table, not one of the seven contract tables. It is validated against the `scenario`, `edge_id` and `volume` columns of `EdgeScoresSchema`. The `trips` stage builds the `baseline` scenario only. The final `scenarios` stage calls `run_all_scenarios`, writes the four combined contract tables to `data/processed/`, and writes the derived comparison view to `data/processed/scenario_comparison.parquet`.
 
 #### Partial run on real data (#76)
 

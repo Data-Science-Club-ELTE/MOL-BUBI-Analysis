@@ -190,9 +190,9 @@ def load_dashboard_data(data_dir: Path | None = None) -> DashboardData:
 def demo_notice_text(data: DashboardData) -> str:
     """Human-readable D5 demo-mode notice including the active data source."""
     source_labels = {
-        "fixtures": "sample fixtures",
+        "fixtures": "fixture-scale sample data",
         "processed": "pipeline outputs",
-        "mixed": "pipeline outputs + sample fixtures",
+        "mixed": "pipeline outputs + fixture-scale sample data",
     }
     source = source_labels.get(data.source, data.source)
     return f"Synthetic demo data (D5) · {source}"
@@ -213,7 +213,10 @@ def fixture_notes(data: DashboardData) -> list[str]:
     for name in data.fixture_tables:
         path = data.paths[name]
         shown = path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path
-        notes.append(f"`{name}` is read from test data (`{shown}`), not from pipeline output.")
+        notes.append(
+            f"`{name}` is read from test data (`{shown}`), not from pipeline output; "
+            "it is fixture-scale, not full-city data."
+        )
     return notes
 
 

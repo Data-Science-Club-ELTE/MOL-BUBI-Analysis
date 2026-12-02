@@ -54,7 +54,7 @@ from bubi.stations import build_station_candidates
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = Path("config/default_config.yaml")
 PROCESSED = "data/processed"
-SCENARIO_OUTPUT_DIR = "outputs/scenarios"
+SCENARIO_OUTPUT_DIR = PROCESSED
 SCENARIO_COMPARISON = f"{PROCESSED}/scenario_comparison.parquet"
 SCENARIO_TABLES = ("trip_matrix", "routes", "edge_scores", "corridors")
 
@@ -432,9 +432,16 @@ def _write_if_changed(
     with TemporaryDirectory(prefix=f".{output.name}.", dir=output.parent) as scratch:
         tmp = Path(scratch) / output.name
         if schema is None:
-            df.to_parquet(tmp, index=False)
+            df.to_parquet(tmp, index=False, compression="zstd", compression_level=9)
         else:
-            save_contract_table(df, schema, tmp, validate=False)
+            save_contract_table(
+                df,
+                schema,
+                tmp,
+                validate=False,
+                compression="zstd",
+                compression_level=9,
+            )
         os.replace(tmp, output)
     return True
 

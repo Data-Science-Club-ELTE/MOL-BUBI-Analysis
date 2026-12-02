@@ -41,8 +41,9 @@ Scenario sections accept `description` and `siting_rule` metadata.
 
 ### Scenario output layout
 
-The runner writes one Parquet file per table to `outputs/scenarios/` by default.
-Each file contains the rows for all three runs, identified by the `scenario` column.
+`scripts/run_scenarios.py` writes one Parquet file per table to `data/processed/` by
+default, replacing the baseline-only tables from the earlier pipeline stages. Each file
+contains the rows for all three runs, identified by the `scenario` column.
 
 | File | Rows |
 |---|---|

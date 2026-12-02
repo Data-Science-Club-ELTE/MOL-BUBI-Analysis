@@ -31,6 +31,7 @@ from streamlit_folium import st_folium
 
 from bubi.contracts.schemas import CorridorsSchema, StationCandidatesSchema
 from bubi.corridors.scoring import calculate_edge_route_volumes
+from bubi.dashboard.comparison import ScenarioSummary, build_scenario_summary
 from bubi.dashboard.data import (
     BUDAPEST_CENTER,
     DATA_DIR_ENV,
@@ -50,6 +51,7 @@ from bubi.dashboard.data import (
     resolve_exports_dir,
     resolve_table_paths,
 )
+from bubi.scenarios.runner import LABEL_ROBUST, LABEL_STATION_DEPENDENT
 
 LANE_COLOR = "#2b8a3e"  # lane exists in this direction
 NO_LANE_COLOR = "#adb5bd"  # no lane in this direction
@@ -59,6 +61,9 @@ PROPOSED_COLOR = "#2b8a3e"
 POPULATION_COLOR = "#f08c00"
 # The densest cell is opaque enough to stand out and still lets the street network show through.
 POPULATION_MAX_OPACITY = 0.9
+ROBUST_COLOR = "#1864ab"  # top-k in all three scenarios
+STATION_DEPENDENT_COLOR = "#e8590c"  # top-k only when expansion stations exist
+DIFF_CORRIDOR_COLOR = "#d6336c"  # corridor absent from the baseline top-k
 
 
 def _hex_gradient(light: str, dark: str, n: int) -> tuple[str, ...]:
@@ -148,6 +153,8 @@ class Settings:
     show_routes: bool
     show_corridors: bool
     top_n: int
+    show_diff: bool = False
+    walk_coverage_m: float = 350.0
 
 
 # ---------------------------------------------------------------- data access
@@ -178,11 +185,14 @@ def _latest_change() -> float:
     return max((path.stat().st_mtime for path in paths), default=0.0)
 
 
-def edge_ids_of_corridors(corridors: pd.DataFrame) -> set[str]:
-    ids: set[str] = set()
-    for value in corridors.get("edge_ids", []):
-        ids.update(as_id_list(value))
-    return ids
+@st.cache_resource(show_spinner="Comparing scenarios…")
+def _cached_summary(
+    data_dir_override: str | None, files_changed_at: float, walk_coverage_m: float
+) -> ScenarioSummary:
+    """One comparison state for all scenarios, rebuilt only after a table changes."""
+    return build_scenario_summary(
+        _cached_load(data_dir_override, files_changed_at), walk_coverage_m=walk_coverage_m
+    )
 
 
 def route_volume_per_edge(routes: pd.DataFrame) -> pd.Series:
@@ -639,18 +649,24 @@ def build_map(
     settings: Settings,
     lane_geojson: str | None = None,
     route_layer: RouteLayer | None = None,
+    summary: ScenarioSummary | None = None,
+    robustness_style: bool = False,
 ) -> tuple[folium.Map, list[str]]:
     """Draw the enabled layers. Returns the map and notes about anything not drawn.
 
     ``lane_geojson`` is the output of :func:`lane_status_geojson` and ``route_layer`` of
     :func:`route_volume_layer` for ``settings.scenario``; pass cached copies to avoid
-    rebuilding them. The map opens zoomed to every station and edge.
+    rebuilding them. ``summary`` supplies the difference layers and robust labels, so
+    every scenario draws from the same state object. ``robustness_style`` colours
+    corridors by their robust or station-dependent label instead of the gap colour.
+    The map opens zoomed to every station and edge.
     """
     notes: list[str] = []
     legend: list[tuple[str, str]] = []
     stations = data.get("stations")
     edges = data.get("edges")
     scenario = settings.scenario
+    diff_active = settings.show_diff and scenario != "baseline"
 
     # Canvas draws tens of thousands of lines much faster than one SVG element per line.
     fmap = folium.Map(
@@ -718,29 +734,76 @@ def build_map(
         if corridors_table is None:
             notes.append(f"Corridors layer blocked: {_blocked_table_note(data, 'corridors')}")
         elif not corridors.empty:
-            top = corridors.sort_values("rank").head(settings.top_n)
-            layer = folium.FeatureGroup(name="Top corridors")
-            wanted = {edge_id for value in top["edge_ids"] for edge_id in as_id_list(value)}
-            edges_by_id = edges[edges["edge_id"].isin(wanted)].set_index("edge_id")
-            for _, corridor in top.iterrows():
-                for edge_id in as_id_list(corridor["edge_ids"]):
-                    if edge_id not in edges_by_id.index:
-                        notes.append(
-                            f"Corridor {corridor['corridor_id']} uses unknown edge `{edge_id}`."
+            if diff_active and summary is not None:
+                top = summary.new_corridors.get(scenario, corridors.iloc[0:0])
+                layer_name = f"New corridors vs baseline ({len(top)})"
+            else:
+                top = corridors.sort_values("rank").head(settings.top_n)
+                layer_name = "Top corridors"
+
+            if top.empty:
+                notes.append(f"No corridors in `{scenario}` are absent from the baseline top-k.")
+            else:
+                layer = folium.FeatureGroup(name=layer_name)
+                wanted = {edge_id for value in top["edge_ids"] for edge_id in as_id_list(value)}
+                edges_by_id = edges[edges["edge_id"].isin(wanted)].set_index("edge_id")
+                robust_shown = dependent_shown = False
+                for _, corridor in top.iterrows():
+                    corridor_id = str(corridor["corridor_id"])
+                    label = (
+                        summary.corridor_labels.get((scenario, corridor_id))
+                        if summary is not None
+                        else None
+                    )
+                    if robustness_style and scenario != "baseline":
+                        dash_array = None if label == LABEL_ROBUST else "8, 6"
+                        color = ROBUST_COLOR if label == LABEL_ROBUST else STATION_DEPENDENT_COLOR
+                        robust_shown = robust_shown or label == LABEL_ROBUST
+                        dependent_shown = dependent_shown or label != LABEL_ROBUST
+                    elif diff_active:
+                        color, dash_array = DIFF_CORRIDOR_COLOR, None
+                    else:
+                        color, dash_array = GAP_COLOR, None
+
+                    for edge_id in as_id_list(corridor["edge_ids"]):
+                        if edge_id not in edges_by_id.index:
+                            notes.append(f"Corridor {corridor_id} uses unknown edge `{edge_id}`.")
+                            continue
+                        label_text = f" · {label}" if label else ""
+                        folium.PolyLine(
+                            offset_line(list(edges_by_id.loc[edge_id].geometry.coords)),
+                            color=color,
+                            weight=7,
+                            opacity=0.9,
+                            dash_array=dash_array,
+                            tooltip=(
+                                f"Corridor {corridor_id} · scenario {scenario} · "
+                                f"rank {corridor['rank']} · edge {edge_id} · "
+                                f"score {corridor['score']:.0f}{label_text}"
+                            ),
+                        ).add_to(layer)
+                layer.add_to(fmap)
+                if robustness_style and scenario != "baseline":
+                    if robust_shown:
+                        legend.append(
+                            (_line_swatch(ROBUST_COLOR, 6), "Robust corridor (top-k in all 3)")
                         )
-                        continue
-                    folium.PolyLine(
-                        offset_line(list(edges_by_id.loc[edge_id].geometry.coords)),
-                        color=GAP_COLOR,
-                        weight=7,
-                        opacity=0.9,
-                        tooltip=(
-                            f"Corridor {corridor['corridor_id']} · rank {corridor['rank']} · "
-                            f"edge {edge_id} · score {corridor['score']:.0f}"
-                        ),
-                    ).add_to(layer)
-            layer.add_to(fmap)
-            legend.append((_line_swatch(GAP_COLOR, 6), "Priority corridor (missing lane)"))
+                    if dependent_shown:
+                        legend.append(
+                            (
+                                _line_swatch(STATION_DEPENDENT_COLOR, 6),
+                                "Station-dependent corridor",
+                            )
+                        )
+                elif diff_active:
+                    legend.append(
+                        (
+                            _line_swatch(DIFF_CORRIDOR_COLOR, 6),
+                            f"New corridor vs baseline ({len(top)})",
+                        )
+                    )
+                else:
+                    legend.append((_line_swatch(GAP_COLOR, 6), "Priority corridor (missing lane)"))
 
     if settings.show_stations and not stations.empty:
         # One GeoJSON layer: a separate Folium marker per station adds about 1 s per rerun
@@ -768,28 +831,36 @@ def build_map(
                 f"Proposed stations layer blocked: {_blocked_table_note(data, 'station_candidates')}"
             )
         elif not candidates.empty:
-            layer = folium.FeatureGroup(name="Proposed stations")
+            layer_name = "New proposed stations" if diff_active else "Proposed stations"
+            marker_color = DIFF_CORRIDOR_COLOR if diff_active else PROPOSED_COLOR
+            layer = folium.FeatureGroup(name=layer_name)
             skipped = 0
             for _, row in candidates.iterrows():
                 center = cell_center(row["cell_id"])
                 if center is None:
                     skipped += 1
                     continue
+                prefix = "new: proposed" if diff_active else "Proposed"
                 folium.CircleMarker(
                     location=center,
                     radius=8,
                     color="#ffffff",
                     weight=1.5,
                     fill=True,
-                    fill_color=PROPOSED_COLOR,
+                    fill_color=marker_color,
                     fill_opacity=0.95,
                     tooltip=(
-                        f"Proposed new:{row['cell_id']} · rank {row['rank']} · "
+                        f"{prefix} {row['cell_id']} · rank {row['rank']} · "
                         f"population {row['population']:.0f} · score {row['score']:.2f}"
                     ),
                 ).add_to(layer)
             layer.add_to(fmap)
-            legend.append((_dot_swatch(PROPOSED_COLOR), "Proposed station (H3 cell centre)"))
+            legend_label = (
+                "new: proposed station (diff vs baseline)"
+                if diff_active
+                else "Proposed station (H3 cell centre)"
+            )
+            legend.append((_dot_swatch(marker_color), legend_label))
             if skipped:
                 notes.append(
                     f"{skipped} proposed station(s) have an invalid H3 id and are not drawn."
@@ -830,10 +901,23 @@ def render_sidebar(config: dict) -> Settings:
         help="\n\n".join(f"**{s}**: {SCENARIO_HELP.get(s, '')}" for s in active),
         label_visibility="collapsed",
     )
-    sidebar.checkbox("Show difference vs baseline", value=False, disabled=True, help="Week 5")
+    is_baseline = scenario == "baseline"
+    show_diff = sidebar.checkbox(
+        "Show difference vs baseline",
+        value=False,
+        disabled=is_baseline,
+        help=(
+            "Disabled on baseline: there is no difference to show."
+            if is_baseline
+            else "Draw corridors absent from the baseline top-k and label every corridor "
+            "robust or station-dependent."
+        ),
+    )
 
     sidebar.divider()
     sidebar.header("Map layers")
+    scoring = config.get("station_scoring", {})
+    walk_coverage_m = float(scoring.get("walk_coverage_threshold_m", 350.0))
     settings = Settings(
         scenario=scenario,
         basemap=sidebar.selectbox(
@@ -848,12 +932,13 @@ def render_sidebar(config: dict) -> Settings:
         show_routes=sidebar.checkbox("Synthetic routes", value=False),
         show_corridors=sidebar.checkbox("Top corridors", value=True),
         top_n=sidebar.slider("Top corridors to show", min_value=1, max_value=50, value=10),
+        show_diff=show_diff and not is_baseline,
+        walk_coverage_m=walk_coverage_m,
     )
 
     sidebar.divider()
     sidebar.header("Run parameters")
     sidebar.caption("Read-only, from `config/default_config.yaml`")
-    scoring = config.get("station_scoring", {})
     spatial = config.get("spatial", {})
     network = config.get("network", {})
     project = config.get("project", {})
@@ -867,66 +952,96 @@ def render_sidebar(config: dict) -> Settings:
     return settings
 
 
-def render_metrics(data: DashboardData, scenario: str) -> None:
+def render_metrics(data: DashboardData, scenario: str, summary: ScenarioSummary) -> None:
     stations = data.get("stations")
-    candidates = proposed_stations(data, scenario)
-    corridors = for_scenario(data.get("corridors"), scenario)
-    routes = for_scenario(data.get("routes"), scenario)
-    edges = data.get("edges")
-
-    corridor_edges = edges[edges["edge_id"].isin(edge_ids_of_corridors(corridors))]
-    corridor_km = corridor_edges.loc[~corridor_edges["has_dedicated_lane"], "length_m"].sum() / 1000
+    row = summary.metrics.set_index("scenario").loc[scenario]
+    newly_served = float(row["newly served people (M1)"])
+    corridor_km = float(row["corridor km"])
+    trips = float(row["synthetic trips"])
+    new_corridors = int(row["new corridors vs baseline"])
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Stations (existing + proposed)", f"{len(stations)} + {len(candidates)}")
+    c1.metric(
+        "Stations (existing + proposed)",
+        f"{len(stations)} + {int(row['proposed stations'])}",
+    )
     c2.metric(
-        "Population in proposed cells",
-        f"{candidates['population'].sum():,.0f}" if not candidates.empty else "–",
-        help="Newly served population is computed in week 5.",
+        "Newly served population (M1)",
+        f"{newly_served:,.0f}",
+        help=f"Residents within {summary.walk_coverage_m:g} m of a proposed station and "
+        "outside existing station catchment (straight-line, design decision D15).",
     )
-    c3.metric("Corridor km without a lane", f"{corridor_km:.2f} km")
-    c4.metric(
-        "Synthetic trips",
-        f"{routes['trip_count'].sum():,.0f}" if not routes.empty else "–",
+    c3.metric(
+        "Corridor km without a lane",
+        f"{corridor_km:.2f} km",
+        delta=(f"{new_corridors} new vs baseline" if scenario != "baseline" else None),
     )
+    c4.metric("Synthetic trips", f"{trips:,.0f}" if trips > 0 else "–")
 
 
-def render_scenario_comparison(data: DashboardData, settings: Settings) -> None:
+def render_scenario_comparison(
+    data: DashboardData, settings: Settings, summary: ScenarioSummary
+) -> None:
     st.subheader("Scenario comparison")
     st.caption(
         "One map per scenario with the layers selected in the sidebar, except the street "
-        "network and route volume: drawing them four times would slow the page down, so they "
-        "appear on the main map only. Week 5 adds demand per newly served person, people served per km "
-        "of new corridor, and robust vs station-dependent corridors. Counts below come from the "
-        "loaded tables."
+        "network, route volume and population. The street network and population are the "
+        "same in every scenario; drawing any of the three four times would slow the page "
+        "down, so they appear on the main map only. Every number below comes from one "
+        "comparison state object, so switching scenario cannot leave a layer from the "
+        "previous one on screen."
     )
+    diff_on = settings.show_diff and settings.scenario != "baseline"
+    timings = []
     for column, scenario in zip(st.columns(len(SCENARIOS)), SCENARIOS):
         with column:
-            st.markdown(f"**{scenario}**")
+            started = time.perf_counter()
             fmap, _ = build_map(
-                data, replace(settings, scenario=scenario, show_lanes=False, show_routes=False)
+                data,
+                replace(
+                    settings,
+                    scenario=scenario,
+                    show_lanes=False,
+                    show_routes=False,
+                    show_population=False,
+                ),
+                summary=summary,
+                robustness_style=diff_on,
             )
+            elapsed = time.perf_counter() - started
+            timings.append(f"`{scenario}`: {elapsed:.2f} s")
+            st.markdown(f"**{scenario}** · prepared in {elapsed:.2f} s")
             st_folium(
                 fmap,
                 height=300,
                 use_container_width=True,
                 returned_objects=[],
-                key=f"comparison_map_{scenario}",
+                key=f"comparison_map_{scenario}_{int(diff_on)}",
             )
+    st.caption("Scenario map load time — " + " · ".join(timings))
 
-    rows = []
-    for scenario in SCENARIOS:
-        corridors = for_scenario(data.get("corridors"), scenario)
-        routes = for_scenario(data.get("routes"), scenario)
-        rows.append(
-            {
-                "scenario": scenario,
-                "proposed stations": len(proposed_stations(data, scenario)),
-                "corridors": len(corridors),
-                "synthetic trips": float(routes["trip_count"].sum()) if not routes.empty else 0.0,
-            }
+    if diff_on:
+        new_count = len(summary.new_corridors.get(settings.scenario, pd.DataFrame()))
+        st.caption(
+            f"Difference vs baseline: {new_count} corridor(s) in `{settings.scenario}` "
+            "are absent from the baseline top-k."
         )
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+
+    display = summary.metrics.copy()
+    display["synthetic trips"] = display["synthetic trips"].map(lambda v: f"{v:,.0f}")
+    display["newly served people (M1)"] = display["newly served people (M1)"].map(
+        lambda v: f"{v:,.0f}"
+    )
+    for column in (
+        "corridor km",
+        "demand per newly served person (M11)",
+        "newly served per corridor km (M6)",
+        "robust top-k edge share (M13)",
+    ):
+        display[column] = display[column].map(lambda v: "–" if pd.isna(v) else f"{v:g}")
+    st.dataframe(display, hide_index=True, width="stretch")
+    for note in summary.notes:
+        st.caption(f"⚠️ {note}")
 
 
 def export_labels(data: DashboardData | None, scenario: str) -> tuple[str, str]:
@@ -1259,6 +1374,7 @@ def render_tables(
     data: DashboardData,
     scenario: str,
     payloads: dict[str, tuple[tuple[str, bytes, str, bytes] | None, str | None]],
+    summary: ScenarioSummary,
     exports_dir: Path = EXPORTS_DIR,
 ) -> None:
     corridors_table = data.get("corridors")
@@ -1274,7 +1390,13 @@ def render_tables(
         elif corridors.empty:
             st.write("No corridors for this scenario.")
         else:
-            st.dataframe(corridors.sort_values("rank"), hide_index=True, width="stretch")
+            table = corridors.sort_values("rank").copy()
+            table["robustness"] = table["corridor_id"].map(
+                lambda cid: summary.corridor_labels.get(
+                    (scenario, str(cid)), LABEL_STATION_DEPENDENT
+                )
+            )
+            st.dataframe(table, hide_index=True, width="stretch")
             col_csv, col_geojson = st.columns(2)
             _render_download_buttons(
                 col_csv,
@@ -1348,36 +1470,44 @@ def main() -> None:
         st.error(f"**The dashboard cannot start because of a data problem.**\n\n{err}")
         st.stop()
 
+    summary = _cached_summary(*cache_key, settings.walk_coverage_m)
     payloads = _cached_export_payloads(*cache_key, settings.scenario)
     render_sidebar_exports(data, settings.scenario, payloads, exports_dir)
     render_header(data)
     for warning in data.warnings:
         st.warning(warning)
 
-    render_metrics(data, settings.scenario)
+    render_metrics(data, settings.scenario, summary)
 
     started = time.perf_counter()
     lane_geojson = _cached_lane_geojson(*cache_key) if settings.show_lanes else None
     route_layer = (
         _cached_route_layer(*cache_key, settings.scenario) if settings.show_routes else None
     )
-    fmap, notes = build_map(data, settings, lane_geojson, route_layer)
+    fmap, notes = build_map(data, settings, lane_geojson, route_layer, summary=summary)
     st_folium(
         fmap,
         height=560,
         use_container_width=True,
         returned_objects=[],
+        key=f"main_map_{settings.scenario}_{int(settings.show_diff)}",
     )
     st.caption(
         f"{len(data.get('edges')):,} directed street edges · map prepared on the server in "
         f"{time.perf_counter() - started:.1f} s (the browser needs extra time to draw it)."
     )
+    if settings.show_diff and settings.scenario != "baseline":
+        new_count = len(summary.new_corridors.get(settings.scenario, pd.DataFrame()))
+        st.caption(
+            f"Difference vs baseline: {new_count} corridor(s) in `{settings.scenario}` are "
+            "absent from the baseline top-k."
+        )
     st.caption(DATA_ATTRIBUTION)
     for note in fixture_notes(data) + notes:
         st.caption(f"⚠️ {note}")
 
-    render_scenario_comparison(data, settings)
-    render_tables(data, settings.scenario, payloads, exports_dir)
+    render_scenario_comparison(data, settings, summary)
+    render_tables(data, settings.scenario, payloads, summary, exports_dir)
 
 
 if __name__ == "__main__":

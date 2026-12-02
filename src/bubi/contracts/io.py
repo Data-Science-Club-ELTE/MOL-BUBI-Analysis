@@ -47,10 +47,13 @@ def save_contract_table(
     validate: bool = True,
     *,
     compression: str | None = None,
+    compression_level: int | None = None,
 ) -> Path:
     """Validate and persist a contract table to Parquet/GeoParquet.
 
-    ``compression`` is passed to pandas; ``None`` keeps its default (snappy).
+    ``compression`` and ``compression_level`` are passed to pandas; ``None`` keeps its
+    default (snappy). Use ``compression="zstd", compression_level=9`` for route tables,
+    whose long edge lists roughly halve in size at the higher level.
     """
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -63,9 +66,11 @@ def save_contract_table(
             df = df.set_crs("EPSG:4326")
         elif df.crs.to_string() != "EPSG:4326":
             df = df.to_crs("EPSG:4326")
-        df.to_parquet(path, compression=compression)
+        df.to_parquet(path, compression=compression, compression_level=compression_level)
     else:
-        df.to_parquet(path, index=False, compression=compression)
+        df.to_parquet(
+            path, index=False, compression=compression, compression_level=compression_level
+        )
 
     return path
 
