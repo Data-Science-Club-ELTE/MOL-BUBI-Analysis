@@ -80,8 +80,18 @@ def test_scenario_runner_routes_proposed_stations_and_repeats_exactly(
         return demand(stations, population, scenario=scenario, **params)
 
     monkeypatch.setattr(runner, "generate_synthetic_trips", capture_stations)
-    first = run_all_scenarios(config, **scenario_inputs)
+    seen = []
+    first = run_all_scenarios(config, **scenario_inputs, progress=lambda *args: seen.append(args))
     second = run_all_scenarios(config, **scenario_inputs)
+    assert seen[0] == ("demand", 0, 1)
+    assert seen[-1] == ("scoring", 1, 1)
+    assert {stage for stage, _, _ in seen} == {"demand", "routing", "scoring"}
+    assert all(0 <= done <= total for _, done, total in seen)
+    for stage in ("demand", "scoring"):
+        first_update = next(item for item in seen if item[0] == stage)
+        assert first_update == (stage, 0, 1)
+    for stage in ("demand", "routing", "scoring"):
+        assert any(s == stage and done == total for s, done, total in seen)
     assert set(first) == {"trip_matrix", "routes", "edge_scores", "corridors"}
     for name, table in first.items():
         validate_table(table, name)
@@ -109,6 +119,20 @@ def test_run_rejects_scenario_parameter_overrides(scenario_inputs, parameter):
     config["scenarios"]["lane_aware"][parameter] = 1
     with pytest.raises(ScenarioComparabilityError, match=parameter):
         run_all_scenarios(config, **scenario_inputs)
+
+
+def test_run_rejects_a_non_positive_worker_count(scenario_inputs):
+    config = yaml.safe_load(CONFIG_PATH.read_text())
+    with pytest.raises(ValueError, match="workers"):
+        run_all_scenarios(config, **scenario_inputs, workers=0)
+
+
+def test_worker_count_does_not_change_scenario_tables(scenario_inputs):
+    config = yaml.safe_load(CONFIG_PATH.read_text())
+    serial = run_all_scenarios(config, **scenario_inputs, workers=1)
+    parallel = run_all_scenarios(config, **scenario_inputs, workers=2)
+    for name, table in serial.items():
+        pd.testing.assert_frame_equal(table, parallel[name], check_exact=True)
 
 
 def test_run_rejects_ranked_candidates_with_incompatible_spacing(scenario_inputs):

@@ -1,15 +1,36 @@
 """Run all three station scenarios and export their combined contract tables."""
 
 import argparse
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import yaml
 
 from bubi.contracts.io import load_contract_table, save_contract_table
+from bubi.routing.performance import default_workers
 from bubi.scenarios import run_all_scenarios
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _progress_printer():
+    last = None
+
+    def show(stage: str, done: int, total: int) -> None:
+        nonlocal last
+        percent = round(100 * done / total)
+        if (stage, percent) == last:
+            return
+        last = (stage, percent)
+        print(
+            f"\r{stage:<15} {percent:3d}%",
+            end="\n" if done == total else "",
+            file=sys.stderr,
+            flush=True,
+        )
+
+    return show
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -27,7 +48,9 @@ def main(argv: list[str] | None = None) -> None:
         name: load_contract_table(name, input_dir / f"{prefix}{name}.parquet", validate=False)
         for name in ("stations", "station_candidates", "population", "edges")
     }
-    tables = run_all_scenarios(config, **inputs)
+    tables = run_all_scenarios(
+        config, **inputs, workers=default_workers(), progress=_progress_printer()
+    )
     args.output_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output_dir) as scratch:
         staged = [
