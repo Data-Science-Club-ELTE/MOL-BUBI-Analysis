@@ -114,9 +114,10 @@ opacity (`POPULATION_MAX_OPACITY`). Hovering a drawn cell shows its population.
 
 ### Scenario comparison maps
 
-The three small maps leave out the street layer, the route volume and the population cells, so
-those city-wide layers are drawn once per page instead of four times and do not repeat identical
-information on every scenario. They still show stations, proposed stations and corridors.
+The three small maps leave out the street layer, the route volume and the population cells. The
+street network and population are identical in every scenario; all three layers are drawn once per
+page instead of four times to keep the page fast. They still show stations, proposed stations and
+corridors.
 
 ### Load time
 
@@ -175,8 +176,8 @@ direction. The layer reads `routes` and `edges` and shows the active scenario.
 | Data label | When every route is `synthetic`, the tooltip and the legend say "Synthetic demo data (D5): not observed cycling". Observed or mixed routes are labelled as such. |
 | Toggle | The layer is built once per scenario and data version (`st.cache_resource`), so switching it off and on or changing scenario back does not rebuild it. |
 
-Only edges with at least one trip are drawn. The scenario comparison maps leave the layer out, for
-the same reason as the street layer and the population cells.
+Only edges with at least one trip are drawn. The scenario comparison maps leave the layer out to
+keep the page fast, as they do for the street network and population cells.
 
 If the `routes` table cannot be counted (for example a negative `trip_count`), the layer is left
 out and a note under the map gives the reason. Route edges that are missing from `edges` are

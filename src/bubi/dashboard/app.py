@@ -985,10 +985,11 @@ def render_scenario_comparison(
     st.subheader("Scenario comparison")
     st.caption(
         "One map per scenario with the layers selected in the sidebar, except the street "
-        "network, route volume and population: drawing them four times would slow the page "
-        "down and they are identical across scenarios, so they appear on the main map only. "
-        "Every number below comes from one comparison state object, so switching scenario "
-        "cannot leave a layer from the previous one on screen."
+        "network, route volume and population. The street network and population are the "
+        "same in every scenario; drawing any of the three four times would slow the page "
+        "down, so they appear on the main map only. Every number below comes from one "
+        "comparison state object, so switching scenario cannot leave a layer from the "
+        "previous one on screen."
     )
     diff_on = settings.show_diff and settings.scenario != "baseline"
     timings = []
