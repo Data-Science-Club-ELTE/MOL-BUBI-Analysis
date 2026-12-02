@@ -161,7 +161,7 @@ direction. The layer reads `routes` and `edges` and shows the active scenario.
 | What | How |
 |---|---|
 | Volume | Trips per directed edge from `calculate_edge_route_volumes()` in `bubi.corridors.scoring`, so the map and corridor scoring count the same way: a route that uses an edge twice counts once. |
-| Colour and width | Volumes are split into up to four classes at their quartiles. Each class is one step of a single violet ramp, light and thin for few trips, dark and wide for many. The legend shows the smallest and largest volume in each class. |
+| Colour and width | Volumes are ranked onto one continuous violet scale: the lightest purple for the fewest trips, the darkest for the most, and the lines widen from 2.5 to 7.5 px over the same scale. The legend shows a gradient bar with the lowest and highest volume. |
 | Direction | Each direction is drawn 10 m to the right of travel, outside the 4 m lane lines, so `u-v-key` and `v-u-key` appear side by side and neither hides the lane colour. The legend states the convention. |
 | Tooltip | Hovering an edge shows the data label, edge ID, direction (`node u → v` and an eight-point compass heading), trip count, and whether that direction has a bike lane. |
 | Data label | When every route is `synthetic`, the tooltip and the legend say "Synthetic demo data (D5): not observed cycling". Observed or mixed routes are labelled as such. |

@@ -58,11 +58,25 @@ STATION_COLOR = "#1c7ed6"
 PROPOSED_COLOR = "#2b8a3e"
 POPULATION_COLOR = "#f08c00"
 
+
+def _hex_gradient(light: str, dark: str, n: int) -> tuple[str, ...]:
+    """``n`` colours from ``light`` to ``dark``, evenly spaced and lightest first."""
+    ends = [[int(color[i : i + 2], 16) for i in (1, 3, 5)] for color in (light, dark)]
+    return tuple(
+        "#%02x%02x%02x" % tuple(int(round(a + (b - a) * t)) for a, b in zip(*ends))
+        for t in np.linspace(0, 1, n)
+    )
+
+
 # Route volume is a magnitude, so one hue from light to dark. Violet stays clear of the
-# station blue, lane green/grey and corridor orange; every step keeps >= 2.6:1 contrast
-# on both basemaps, so the lightest class is still visible.
-ROUTE_RAMP = ("#9775fa", "#7950f2", "#5f3dc4", "#4527a0")
-ROUTE_WEIGHTS = (2.5, 4.0, 5.5, 7.5)
+# station blue, lane green/grey and corridor orange; the lightest shade keeps >= 2.6:1
+# contrast on both basemaps, so it is still visible.
+ROUTE_LIGHT_COLOR = "#9775fa"  # fewest trips
+ROUTE_DARK_COLOR = "#4527a0"  # most trips
+# Enough shades that neighbouring volumes look different without a per-edge colour string.
+ROUTE_LEVELS = 32
+ROUTE_COLORS = _hex_gradient(ROUTE_LIGHT_COLOR, ROUTE_DARK_COLOR, ROUTE_LEVELS)
+ROUTE_WEIGHTS = tuple(np.linspace(2.5, 7.5, ROUTE_LEVELS).tolist())
 # Further out than the lane lines (LANE_OFFSET_M) so a route never hides the lane colour.
 ROUTE_OFFSET_M = 10.0
 COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
@@ -276,27 +290,27 @@ class RouteLayer:
     """Everything the map needs to draw route volumes for one scenario."""
 
     data: str  # compact JSON, see route_volume_layer()
-    legend: list[tuple[str, str]]  # (swatch HTML, label), lowest volume first
+    legend: list[tuple[str, str]]  # (swatch HTML, label)
     label: str  # what kind of routes these are, shown on the layer (D5)
     notes: list[str]
     n_edges: int = 0
 
 
-def volume_classes(volumes: np.ndarray) -> tuple[np.ndarray, list[str]]:
-    """Split volumes into up to four classes at their quartiles.
+def volume_levels(volumes: np.ndarray) -> np.ndarray:
+    """Where each volume sits on the light-to-dark scale, from 0 to ``ROUTE_LEVELS - 1``.
 
-    Returns the class of each volume (0 = lowest) and one label per class giving the
-    smallest and largest volume actually in it. Ties at a quartile, or quartiles with no
-    volume between them, give fewer classes.
+    Volumes are ranked rather than scaled linearly, so a handful of very busy edges does not
+    flatten the rest of the city into one pale shade. Equal volumes share a level. When every
+    volume is the same there is nothing to rank, so they all take the darkest level and stand
+    out on the map.
     """
-    breaks = np.unique(np.quantile(volumes, [0.25, 0.5, 0.75]))
-    classes = np.searchsorted(breaks, volumes, side="left")
-    present, classes = np.unique(classes, return_inverse=True)
-    labels = []
-    for c in range(len(present)):
-        lo, hi = volumes[classes == c].min(), volumes[classes == c].max()
-        labels.append(_volume_text(lo) if lo == hi else f"{_volume_text(lo)}–{_volume_text(hi)}")
-    return classes, labels
+    volume = np.asarray(volumes, dtype=float)
+    if volume.size == 0:
+        return np.array([], dtype=int)
+    if volume.size == 1 or volume.max() == volume.min():
+        return np.full(volume.size, ROUTE_LEVELS - 1)
+    rank = pd.Series(volume).rank(method="average").to_numpy()
+    return np.round((rank - 1) / (volume.size - 1) * (ROUTE_LEVELS - 1)).astype(int)
 
 
 def _volume_text(volume: float) -> str:
@@ -336,25 +350,15 @@ def _flat_coords(lines: np.ndarray) -> list[list[float]]:
     return [part.ravel().tolist() for part in np.split(np.round(coords, 5), starts)]
 
 
-def _ramp_steps(n_classes: int) -> list[int]:
-    """Which ``ROUTE_RAMP`` step each volume class uses, spread from lightest to darkest.
-
-    A single class takes the darkest step so it stands out on the map.
-    """
-    last = len(ROUTE_RAMP) - 1
-    if n_classes == 1:
-        return [last]
-    return np.round(np.linspace(0, last, n_classes)).astype(int).tolist()
-
-
 def route_volume_layer(edges: gpd.GeoDataFrame, routes: pd.DataFrame) -> RouteLayer:
     """Route volume per directed edge for one scenario's routes, ready to draw.
 
     One line per edge that any route uses, shifted ``ROUTE_OFFSET_M`` to the right of
-    travel (the same convention as the lane layer), coloured and sized by volume class.
+    travel (the same convention as the lane layer), coloured on a purple gradient from the
+    fewest to the most trips, and widened with the volume.
     ``RouteLayer.data`` is compact JSON with one array per field, index-aligned:
     ``id``, ``volume``, ``heading`` (compass point), ``lane`` (1 = lane in this
-    direction), ``step`` (index into ``ROUTE_RAMP``/``ROUTE_WEIGHTS``) and ``coords``
+    direction), ``step`` (index into ``ROUTE_COLORS``/``ROUTE_WEIGHTS``) and ``coords``
     (flat ``[lon, lat, lon, lat, …]`` per edge). City-wide, GeoJSON with per-feature
     properties was about three times larger. Problems with the routes table become
     notes instead of errors.
@@ -379,8 +383,7 @@ def route_volume_layer(edges: gpd.GeoDataFrame, routes: pd.DataFrame) -> RouteLa
     headings = compass_headings(metric.to_numpy())
     shifted = shift_right(metric.simplify(SIMPLIFY_M).to_numpy(), ROUTE_OFFSET_M)
     lines = gpd.GeoSeries(shifted, crs=METRIC_CRS).to_crs("EPSG:4326").to_numpy()
-    classes, class_labels = volume_classes(volume)
-    steps = _ramp_steps(len(class_labels))
+    steps = volume_levels(volume)
 
     rounded = np.round(volume, 1)
     data = {
@@ -388,13 +391,15 @@ def route_volume_layer(edges: gpd.GeoDataFrame, routes: pd.DataFrame) -> RouteLa
         "volume": [int(v) if v.is_integer() else v for v in rounded.tolist()],
         "heading": headings.tolist(),
         "lane": used["has_dedicated_lane"].to_numpy(dtype=int).tolist(),
-        "step": np.asarray(steps)[classes].tolist(),
+        "step": steps.tolist(),
         "coords": _flat_coords(lines),
     }
-    legend = [
-        (_line_swatch(ROUTE_RAMP[step], ROUTE_WEIGHTS[step]), f"{text} trips")
-        for step, text in zip(steps, class_labels)
-    ]
+    trips = (
+        f"{_volume_text(volume.min())} trips"
+        if volume.max() == volume.min()
+        else f"{_volume_text(volume.min())} → {_volume_text(volume.max())} trips"
+    )
+    legend = [(_gradient_swatch(ROUTE_COLORS), trips)]
     return RouteLayer(json.dumps(data, separators=(",", ":")), legend, label, notes, len(used))
 
 
@@ -441,6 +446,15 @@ def _line_swatch(color: str, weight: float) -> str:
     return (
         f'<span style="display:inline-block;width:22px;border-top:{weight}px solid {color};'
         'vertical-align:middle"></span>'
+    )
+
+
+def _gradient_swatch(colors: tuple[str, ...] | list[str]) -> str:
+    """A light-to-dark bar standing for a continuous scale."""
+    return (
+        '<span style="display:inline-block;width:22px;height:10px;border-radius:2px;'
+        f"background:linear-gradient(to right,{','.join(colors)})"
+        '"></span>'
     )
 
 
@@ -546,9 +560,9 @@ class LaneStatusLayer(_InlineDataLayer):
 class RouteVolumeLayer(_InlineDataLayer):
     """Route volume per directed edge, from :func:`route_volume_layer`.
 
-    Colour and width come from each edge's volume class, and hovering shows the layer
-    label (synthetic or observed), edge ID, direction, volume and lane status. The
-    tooltip text is built only when hovered, so the page carries no per-edge text.
+    Colour and width come from the edge's place on the volume scale, and hovering shows
+    the layer label (synthetic or observed), edge ID, direction, volume and lane status.
+    The tooltip text is built only when hovered, so the page carries no per-edge text.
     """
 
     _template = Template(
@@ -595,7 +609,7 @@ class RouteVolumeLayer(_InlineDataLayer):
         self.layer_name = name
         self.data = layer.data
         self.label = layer.label
-        self.colors = list(ROUTE_RAMP)
+        self.colors = list(ROUTE_COLORS)
         self.weights = list(ROUTE_WEIGHTS)
 
 
