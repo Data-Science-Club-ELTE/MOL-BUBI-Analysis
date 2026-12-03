@@ -11,15 +11,15 @@ MOL Bubi is Budapest's bike-sharing system. This project builds an interactive m
 | Name | Contributions |
 | :--- | :--- |
 | Ismail Oguz Karaduman | Led the project; set the plan and architecture; managed the workflow and reviewed pull requests; contributed to the network, population and dashboard features; wrote the documentation |
-| Matyas Zemen | Prototyped map data preparation and street network graphs |
-| Saidul Islam Nayan | Built the demand model and scoring (data science) |
-| Gulzina Karimova | Checked data quality and wrote the technical and quality reports |
-| Aizirek Muradylova | Defined evaluation metrics and wrote the evaluation report |
-| Nehir Percin | Collected station data and built the pipeline |
-| Robbinson Barros | Built the routing engine and performance tests |
-| Mina Soydal | Analyzed gaps and corridors and wrote the test suite |
-| Doga Musluoglu | Built the dashboard and map visualizations |
-| Amina Tynybekova | Ran station scenarios and sensitivity analysis |
+| Matyas Zemen | Prototyped the Budapest street and walking graph from map data |
+| Saidul Islam Nayan | Built the demand model, the station and corridor scoring, and the scenario comparison |
+| Gulzina Karimova | Wrote the technical and quality reports; added data quality checks, catchment analysis and the data dictionary |
+| Aizirek Muradylova | Defined the evaluation metrics; wrote the evaluation and traceability reports; planned the demo |
+| Nehir Percin | Built the station data import and the pipeline; chose the elevation source; wrote the map-matching plan |
+| Robbinson Barros | Built the routing engine with slope handling and lane preference; added station snapping and performance benchmarks |
+| Mina Soydal | Built route volumes, gap detection and corridor ranking; added the corridor test suite |
+| Doga Musluoglu | Built the dashboard: wireframe, Budapest map, route-volume layer and data exports |
+| Amina Tynybekova | Built the station candidate selection and the scenario runner; ran the sensitivity analysis |
 
 ---
 
