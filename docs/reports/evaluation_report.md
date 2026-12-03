@@ -3,7 +3,7 @@
 Issue: #75 · Owner: Aizirek Muradylova (BA / Data Analysis)
 Version: 1.0 (Week 5) · Date: 29 November 2026 · Status: fixture run; cross-check with the merged technical report pending
 
-This report computes every metric in `docs/evaluation_metrics.md` on the committed test
+This report computes every metric in `docs/specs/evaluation_metrics.md` on the committed test
 fixtures, shows the dashboard screens the demo depends on, and lists what will change once
 real tables replace the fixtures. The method and the report structure are final; only the
 data underneath is expected to change.
@@ -14,7 +14,7 @@ show that the calculations work. They say nothing about Budapest.
 
 Abbreviations: H3 is the hexagonal grid used for population cells (resolution 9, cells of
 about 0.1 km²). D-numbers are design decisions in `bubi-technical-design.md` section 2.
-M-numbers are metric IDs from `docs/evaluation_metrics.md`.
+M-numbers are metric IDs from `docs/specs/evaluation_metrics.md`.
 
 ## Contents
 
@@ -95,7 +95,7 @@ floating-point noise and does not change any rounded number in this report.
 
 The scenario comparison input is `build_scenario_comparison_view` in
 `src/bubi/scenarios/runner.py`. This is the W5-2 output, issue #73, merged in PR #85. Its
-top-k cut-off is k = 10 (`docs/evaluation_metrics.md` section 5). Walk distance (350 m),
+top-k cut-off is k = 10 (`docs/specs/evaluation_metrics.md` section 5). Walk distance (350 m),
 N = 10 and the gravity scaling k = 0.05 come from `config/default_config.yaml`.
 
 All distances are straight-line distances in EPSG:23700 (D14, D15). A proposed station sits
@@ -231,11 +231,11 @@ includes the header. Settings not listed keep their defaults: basemap OpenStreet
 
 | File | Storyboard step | Named fixture scenario | Sidebar settings | What it shows |
 |---|---|---|---|---|
-| `evidence/01_baseline_stations_lanes_routes.png` | 1 | `baseline` | Existing stations on, Bike-lane coverage on, Synthetic routes on, Top corridors off | 5 stations, lane status per direction, synthetic route volume (the legend also reads "Synthetic demo data (D5): not observed cycling") |
-| `evidence/02_baseline_lane_coverage_vs_top_corridors.png` | 2 | `baseline` | Existing stations off, Proposed stations off, Bike-lane coverage on, Synthetic routes off, Top corridors on | Lane coverage against the 3 baseline top corridors |
-| `evidence/03a_lane_aware_top_corridors.png` | 3 | `lane_aware` | Existing stations on, **Proposed stations off**, Bike-lane coverage on, Synthetic routes off, Top corridors on; tab "Top corridors" | The `lane_aware` top corridor and the corridors table |
-| `evidence/03b_lane_aware_station_candidates.png` | 3 | `lane_aware` | As 03a; tab "Station candidates" | The two proposed `lane_aware` stations with population, lane connectivity, score and rank |
-| `evidence/04_scenario_comparison.png` | 4 | `lane_aware` selected; the area shows all three | As 03a | Three scenario maps and the comparison table (proposed stations, corridors, synthetic trips) |
+| `evidence-evaluation-report/01_baseline_stations_lanes_routes.png` | 1 | `baseline` | Existing stations on, Bike-lane coverage on, Synthetic routes on, Top corridors off | 5 stations, lane status per direction, synthetic route volume (the legend also reads "Synthetic demo data (D5): not observed cycling") |
+| `evidence-evaluation-report/02_baseline_lane_coverage_vs_top_corridors.png` | 2 | `baseline` | Existing stations off, Proposed stations off, Bike-lane coverage on, Synthetic routes off, Top corridors on | Lane coverage against the 3 baseline top corridors |
+| `evidence-evaluation-report/03a_lane_aware_top_corridors.png` | 3 | `lane_aware` | Existing stations on, **Proposed stations off**, Bike-lane coverage on, Synthetic routes off, Top corridors on; tab "Top corridors" | The `lane_aware` top corridor and the corridors table |
+| `evidence-evaluation-report/03b_lane_aware_station_candidates.png` | 3 | `lane_aware` | As 03a; tab "Station candidates" | The two proposed `lane_aware` stations with population, lane connectivity, score and rank |
+| `evidence-evaluation-report/04_scenario_comparison.png` | 4 | `lane_aware` selected; the area shows all three | As 03a | Three scenario maps and the comparison table (proposed stations, corridors, synthetic trips) |
 
 "Proposed stations" is off in 03a, 03b and 04 because of a dashboard bug: with it on, the
 `lane_aware` and `population_only` maps do not draw at all (section 8, issue K5). The
@@ -247,23 +247,23 @@ wait on #79 (section 7). This report gives their numbers in section 3.
 
 ### 01: Stations, lanes and synthetic routes (`baseline`)
 
-![Baseline: stations, bike-lane coverage and synthetic routes](evidence/01_baseline_stations_lanes_routes.png)
+![Baseline: stations, bike-lane coverage and synthetic routes](evidence-evaluation-report/01_baseline_stations_lanes_routes.png)
 
 ### 02: Lane coverage against top corridors (`baseline`)
 
-![Baseline: lane coverage against top corridors](evidence/02_baseline_lane_coverage_vs_top_corridors.png)
+![Baseline: lane coverage against top corridors](evidence-evaluation-report/02_baseline_lane_coverage_vs_top_corridors.png)
 
 ### 03a: Top corridors (`lane_aware`)
 
-![lane_aware: top corridor on the map and in the corridors table](evidence/03a_lane_aware_top_corridors.png)
+![lane_aware: top corridor on the map and in the corridors table](evidence-evaluation-report/03a_lane_aware_top_corridors.png)
 
 ### 03b: Station candidates (`lane_aware`)
 
-![lane_aware: station candidates table](evidence/03b_lane_aware_station_candidates.png)
+![lane_aware: station candidates table](evidence-evaluation-report/03b_lane_aware_station_candidates.png)
 
 ### 04: Scenario comparison
 
-![Scenario comparison: three maps and the comparison table](evidence/04_scenario_comparison.png)
+![Scenario comparison: three maps and the comparison table](evidence-evaluation-report/04_scenario_comparison.png)
 
 These screenshots were captured before the fixture rerun in #105 and #106. Their on-screen
 numbers are historical and do not match section 3, which is now generated from full
@@ -292,7 +292,7 @@ tables they would be combined with do not exist yet.
 
 ## 6. Cross-check against the technical report
 
-**Status: #74 is closed and `docs/technical_report.md` is merged via PR #100.** The
+**Status: #74 is closed and `docs/reports/technical_report.md` is merged via PR #100.** The
 cross-check below was run against the pre-merge branch `technical-report` (commit
 `bdc82c6`). X1 is resolved by #103; X2 remains to be checked against the merged report.
 The cross-check also predates the #105 and #106 fixture rerun, so its corridor and label
@@ -346,7 +346,7 @@ Only #79 remains open. #74 and #61 are closed.
 | #79 Dashboard scenario difference layers and comparison panel | Doga Musluoglu | Screenshots of M1, M6, M11, M13, the robust and station-dependent labels, and the difference toggle. PR #92 was closed without merging. |
 
 **Resolved dependencies.**
-- #74 closed on 29 November 2026 when PR #100 merged `docs/technical_report.md`. Rerun section 6 against the merged report.
+- #74 closed on 29 November 2026 when PR #100 merged `docs/reports/technical_report.md`. Rerun section 6 against the merged report.
 - #61 closed on 29 November 2026. M10, M11 and M12 are now computable for the expansion scenarios.
 - K1 and K2 are fixed by #103. Station candidates are now selected by the stations module,
   so the fixture matches the traceability check and the two expansion scenarios propose
@@ -364,9 +364,9 @@ Only #79 remains open. #74 and #61 are closed.
 
 ## References
 
-- Metrics specification: `docs/evaluation_metrics.md` (issue #18)
-- Demo storyboard: `docs/demo_storyboard.md` (issue #34)
-- Scenario comparison requirements: `docs/scenario_comparison_requirements.md` (issue #34)
+- Metrics specification: `docs/specs/evaluation_metrics.md` (issue #18)
+- Demo storyboard: `docs/plans/demo_storyboard.md` (issue #34)
+- Scenario comparison requirements: `docs/specs/scenario_comparison_requirements.md` (issue #34)
 - Technical design: `bubi-technical-design.md`, sections 7.3 and 9
 - Scenario comparison view: `src/bubi/scenarios/runner.py` (issue #73, PR #85)
 - Metrics script and test: `scripts/compute_evaluation_metrics.py`, `tests/test_evaluation_metrics.py`

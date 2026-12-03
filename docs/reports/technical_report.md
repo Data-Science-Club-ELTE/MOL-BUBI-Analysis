@@ -25,14 +25,14 @@ Where should Budapest add bike lanes and MOL Bubi docking stations, given the st
 
 From pipeline output: `stations`, `population`, `edges`, `routes`, `trip_matrix`. From test fixtures: `station_candidates`, `edge_scores`, `corridors`.
 
-Real inputs: BKK Futár station snapshot, WorldPop 2026 constrained population and, where listed above, the frozen OSM street network. No observed trip data exists; trip counts and routes are synthetic (appendix §1.1). Data quality is reported in `docs/quality_report_final.md`.
+Real inputs: BKK Futár station snapshot, WorldPop 2026 constrained population and, where listed above, the frozen OSM street network. No observed trip data exists; trip counts and routes are synthetic (appendix §1.1). Data quality is reported in `docs/reports/quality_report_final.md`.
 
 ## 3. Method
 
-Formulas, symbols and parameters are in `docs/methodology_appendix.md` §2 and §6. In short:
+Formulas, symbols and parameters are in `docs/reference/methodology_appendix.md` §2 and §6. In short:
 
 - **Coverage:** a population cell is covered when its centre is within a straight-line distance (EPSG:23700) of a station.
-- **Synthetic demand:** gravity model, trips ∝ P_i × P_j × exp(−β·d_ij), scaled to k × catchment population (`docs/gravity_model_spec.md`).
+- **Synthetic demand:** gravity model, trips ∝ P_i × P_j × exp(−β·d_ij), scaled to k × catchment population (`docs/specs/gravity_model_spec.md`).
 - **Station siting:** candidate cells (≥ 100 residents, > 350 m from every station) scored by normalised population (× normalised lane connectivity for `lane_aware`), picked greedily with 400 m spacing.
 - **Corridors:** used road directions without a dedicated lane, scored by route volume × gap length × continuity factor, merged into corridors and ranked.
 
@@ -125,7 +125,7 @@ Formulas, symbols and parameters are in `docs/methodology_appendix.md` §2 and �
 
 ## 5. Limitations
 
-Copied verbatim from `docs/methodology_appendix.md` by the generator; edit the appendix, not this section. Section references (§) point to the appendix.
+Copied verbatim from `docs/reference/methodology_appendix.md` by the generator; edit the appendix, not this section. Section references (§) point to the appendix.
 
 ### Appendix §1.1
 
@@ -144,7 +144,7 @@ All distances below are straight-line distances in EPSG:23700 (D15). A walking o
 | Lane reach and station attachment, `compute_lane_connectivity` (400 m, 200 m) | `lane_connectivity`, hence the lane_aware score | Lanes are counted inside a circle, not within a 400 m ride; lanes behind a river or rail line count as reachable |
 | Gravity catchments, `demand.gravity.assign_catchment_population` (350 m) | Which residents feed which station; total demand | Catchment population is **overstated**: 356 of 704 stations have residents within 350 m, covering 468,416 of 1,901,537 residents; the walking-distance figure will be lower |
 | Gravity decay, $d_{ij}$ with $\beta = 0.0002419675$ m⁻¹ | Trips per station pair; the 3,000 m mean trip distance | Pairs look closer than they are by bike, so distant pairs get more trips than routed distance would give; $\beta$ was calibrated to a straight-line mean |
-| Evaluation metrics M1, M2, M3, M6, M11 (`docs/evaluation_metrics.md`) | Newly served and served population, and every ratio built on them | Served population is an **upper bound**; ratios inherit the bias |
+| Evaluation metrics M1, M2, M3, M6, M11 (`docs/specs/evaluation_metrics.md`) | Newly served and served population, and every ratio built on them | Served population is an **upper bound**; ratios inherit the bias |
 | Catchment analysis, `profiling/catchment.py` (300, 350, 400 m) | Population and area covered by existing stations | Coverage is an **upper bound** at every distance |
 | Selection sensitivity, `scripts/station_selection_sensitivity.py` | `outputs/exports/station_selection_sensitivity.csv` | Inherits the candidate-filter bias |
 
@@ -162,10 +162,10 @@ Not affected: edge and corridor scores use `length_m` along each edge's geometry
 | 2 | Demand is population-only; no time of day, season or land use | `demand/gravity.py` uses only population (D8). No real trip data exists to revisit it | In force (by design) |
 | 3 | Demand is deterministic and uses straight-line, not routed, distance | Deterministic expected values; `random_seed` is accepted and discarded. Distance is straight-line (§3). The real street graph and routes now exist, but the planned swap to routed length in the gravity model has not been made | Partly: labelled, not replaced |
 | 4 | Routing uses slope only and ignores traffic and lane preference | **Slope is in force:** `network/elevation.py` samples the Copernicus GLO-30 DEM onto every node, interpolates bridge and tunnel interiors from their land ends where both exist, and writes a signed `grade` per directed edge (2 m dead band, capped at ±0.25). The router cost is `length_m × (1 + α·max(0, grade))` with α = 3.0, and the real routes were built on these edges. Traffic and lanes are not inputs (D2). Caveats: 678,185 of 744,298 edges (91%) have grade 0 after the dead band, so most of the network counts as flat; 1,190 edges have no grade and are treated as flat; and `routing.build_graph` still sets every bridge and tunnel edge to grade 0, so their interpolated grades do not affect routes | In force (slope, with the caveats); in force (no traffic/lanes) |
-| 5 | Walking coverage, catchments and spacing use straight-line distance | Labelled a lower bound in code docstrings, `docs/gravity_model_spec.md`, `docs/evaluation_metrics.md` and §3 here. Not replaced: a walking graph is now built, but no coverage, catchment or spacing calculation uses it yet | Partly: labelled, not replaced |
+| 5 | Walking coverage, catchments and spacing use straight-line distance | Labelled a lower bound in code docstrings, `docs/specs/gravity_model_spec.md`, `docs/specs/evaluation_metrics.md` and §3 here. Not replaced: a walking graph is now built, but no coverage, catchment or spacing calculation uses it yet | Partly: labelled, not replaced |
 | 6 | Only fixed docking stations are modelled | `ingestion/stations_table.py` keeps the 704 `virtual` records only; two independent selection rules must agree (D13) | In force |
 | 7 | Scenario differences partly reflect the demand model | `check_scenarios_comparable` refuses runs whose seed, N, spacing, walk distance or β differ, and `build_scenario_comparison_view` labels corridors robust or station-dependent. The runner `run_all_scenarios` still raises `NotImplementedError`, so **no scenario comparison has been produced**; both tools have run on fixtures only | Partly: guards exist, no comparison yet |
-| 8 | `lane_aware` stations need fewer new corridors by construction | The planned counter-measure, reporting newly served population per km of new corridor (M6), is defined in `docs/evaluation_metrics.md` but **not implemented** in code; the dashboard says it arrives later | Not in force |
+| 8 | `lane_aware` stations need fewer new corridors by construction | The planned counter-measure, reporting newly served population per km of new corridor (M6), is defined in `docs/specs/evaluation_metrics.md` but **not implemented** in code; the dashboard says it arrives later | Not in force |
 | 9 | Station scores ignore legal, land-use and construction feasibility | The selector reads only population, lanes and stations (D4); it cannot account for feasibility | In force (by design) |
 | 10 | Dashboard shows fixture data and placeholder station positions | Proposed-station markers are now drawn at the H3 cell centre (`dashboard/data.py`), so the placeholder is gone. Every table is validated against its contract on load. Tables without committed pipeline output (station candidates, edge scores, corridors) still come from fixtures, and the dashboard names each one | In force for positions and labelling; fixture fallback remains |
 
@@ -195,7 +195,7 @@ From the repository root, after `make install`:
 .venv/bin/python scripts/technical_report.py
 ```
 
-This writes `docs/technical_report.md` and `docs/quality_report_final.md`. It needs `data/processed/stations.parquet` and `data/processed/population.parquet` (see `docs/ingestion_notes.md` §10 and `src/bubi/population/README.md`); missing tables fall back to `tests/fixtures/` and are labelled as fixtures.
+This writes `docs/reports/technical_report.md` and `docs/reports/quality_report_final.md`. It needs `data/processed/stations.parquet` and `data/processed/population.parquet` (see `docs/reference/ingestion_notes.md` §10 and `src/bubi/population/README.md`); missing tables fall back to `tests/fixtures/` and are labelled as fixtures.
 
 ### Rerun checklist (ticked: already done in the files used)
 

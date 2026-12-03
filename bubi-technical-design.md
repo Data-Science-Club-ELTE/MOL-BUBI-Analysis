@@ -66,7 +66,7 @@ Decisions recorded since the first draft, now fixed by code and configuration:
 
 | # | Decision |
 | --- | --- |
-| D12 | The data contract is **frozen in code** as Pandera schemas in `src/bubi/contracts/schemas.py` and explained in `docs/data_dictionary.md`. Changing it is a recorded design decision, not an ad-hoc edit. |
+| D12 | The data contract is **frozen in code** as Pandera schemas in `src/bubi/contracts/schemas.py` and explained in `docs/reference/data_dictionary.md`. Changing it is a recorded design decision, not an ad-hoc edit. |
 | D13 | Stations come from the **`bicycle-rental`** snapshot of BKK Futár (BKK's real-time data API). Only fixed docking stations are kept: records with `type == "virtual"`, which is also exactly the set whose style icon is not `vehicle-rental/mol-bubi-floating`. Free-floating bikes are vehicles, not stations, and are excluded. The 18 October 2026 snapshot yields **704** fixed stations. |
 | D14 | Tunable parameters live in `config/default_config.yaml`. Defaults at this revision: random seed 42; EPSG:4326 for exchange and EPSG:23700 (Hungarian national grid) for measurement; H3 (a hexagonal spatial index) resolution 9; uphill penalty α = 3.0; no-lane routing penalty 5%; walking-coverage threshold 350 m; gravity scaling k = 0.05 and decay β = 0.0006666667 m⁻¹; candidate population floor 100; N = 10 proposed stations; minimum spacing 400 m; lane reach R = 400 m. |
 | D15 | While the walking-network and routing layers do not exist, distance filters use **straight-line distance** in EPSG:23700. This is a documented lower bound on walking or network distance, not a substitute, and it is labelled wherever it affects a recommendation. |
@@ -139,7 +139,7 @@ At this revision the end-to-end pipeline **cannot** run: network, population, ro
 | Environment and dependency pinning | `uv`; `uv.lock` records resolved versions; editable install with `uv pip install -e ".[dev]"` |
 | Data handling | `pandas`, `GeoPandas`, `Shapely`, `pyarrow` |
 | Street network | `OSMnx` (street and walking graphs), `NetworkX` |
-| Population data | WorldPop R2025A v1, constrained, epoch 2026 (`worldpop_2026_100m`), under ODbL 1.0 with a pinned checksum (`docs/source_inventory.md` §2). GHSL GHS-POP R2023A was evaluated with the same method and stays the CC BY alternative (`docs/population_source.md`) |
+| Population data | WorldPop R2025A v1, constrained, epoch 2026 (`worldpop_2026_100m`), under ODbL 1.0 with a pinned checksum (`docs/reference/source_inventory.md` §2). GHSL GHS-POP R2023A was evaluated with the same method and stays the CC BY alternative (`docs/decisions/population_source.md`) |
 | Spatial index | H3 (hexagonal spatial index), resolution 9 |
 | Projection | `pyproj`: coordinate reference system (CRS) EPSG:4326 for exchange, EPSG:23700 for measurement |
 | Storage and checks | Parquet and GeoParquet tables, `pandera[geopandas]` schemas, YAML configuration |
@@ -159,7 +159,7 @@ At this revision the end-to-end pipeline **cannot** run: network, population, ro
 
 ## 5. Data contract
 
-The written data contract remains the most important decision. It is deliberately small: seven tables plus one interface table, one config file, and one schema module. The contract is **frozen**: `src/bubi/contracts/schemas.py` is authoritative, `docs/data_dictionary.md` explains every column, and CI regenerates the committed fixtures and runs the schema tests against them.
+The written data contract remains the most important decision. It is deliberately small: seven tables plus one interface table, one config file, and one schema module. The contract is **frozen**: `src/bubi/contracts/schemas.py` is authoritative, `docs/reference/data_dictionary.md` explains every column, and CI regenerates the committed fixtures and runs the schema tests against them.
 
 ### 5.1 Tables
 
@@ -232,7 +232,7 @@ python -m bubi.ingestion.futar_snapshot
 python -m bubi.ingestion.stations_table data/raw/futar_bicycle_rental_<stamp>.json
 ```
 
-The BKK key is held by a team member and is deliberately absent from the repository. Raw snapshots are git-ignored, so they are kept in the team's shared Google Drive folder `MOL-BUBI_DSC/raw_futar_bicycle_rental`; copy the required snapshot into `data/raw/` to run the conversion. Neither command was exercised during this revision because no key or raw snapshot was present in this checkout. Both are covered by tests with synthetic payloads in `tests/test_ingestion.py` and `tests/test_stations_table.py`. Acquisition evidence, including the record-type finding, is in `docs/ingestion_notes.md`.
+The BKK key is held by a team member and is deliberately absent from the repository. Raw snapshots are git-ignored, so they are kept in the team's shared Google Drive folder `MOL-BUBI_DSC/raw_futar_bicycle_rental`; copy the required snapshot into `data/raw/` to run the conversion. Neither command was exercised during this revision because no key or raw snapshot was present in this checkout. Both are covered by tests with synthetic payloads in `tests/test_ingestion.py` and `tests/test_stations_table.py`. Acquisition evidence, including the record-type finding, is in `docs/reference/ingestion_notes.md`.
 
 `ingestion/observed_routes.py` is a draft converter from real trips and GPS points into `routes` rows with `route_type = observed` and `scenario = baseline`. No real data exists yet, so it runs on mock files in an assumed format documented in `src/bubi/ingestion/README.md` §8. It stores timestamps in UTC, uses Europe/Budapest only for local-hour binning, drops and reports trips with unknown stations or unresolvable times, merges identical routes by summing `trip_count`, and stores `edges` as a list. Map-matching (`map_match_trace`) is a placeholder that raises `NotImplementedError`; its contract with the converter is in `src/bubi/ingestion/README.md` §8.1. An end-to-end check on simulated GPS traces (README §8.2, `tests/test_observed_routes_e2e.py`) confirms that converted routes validate, pass through the volume step unchanged, and that every dropped trip is counted. Given the `edges` table, the converter also drops and counts trips whose matched route uses an edge ID that is not in the graph (`unknown_edge`). `volume_totals_by_route_type` reports synthetic and observed totals separately.
 
@@ -244,7 +244,7 @@ Edges are the unit of coverage. OSMnx merges road pieces between intersections, 
 
 ### 6.3 Synthetic trip generator (implemented)
 
-`demand/gravity.py` implements a gravity-style model, documented in `docs/gravity_model_spec.md`:
+`demand/gravity.py` implements a gravity-style model, documented in `docs/specs/gravity_model_spec.md`:
 
 - `trips(i → j) ∝ P_i × P_j × exp(-β·d_ij)`, where `P` is the population in a station's catchment, `d` is straight-line distance in metres (EPSG:23700), and β = 0.0015 m⁻¹.
 - A station's catchment is the population of H3 cells whose centroid is within 350 m and for which that station is nearest. Each cell is assigned to exactly one station, so nobody is counted twice; cells beyond 350 m from every station are unserved and excluded.
@@ -281,7 +281,7 @@ Implemented: filter directed edges with no dedicated lane in that direction, sco
 
 ### 6.6 Station scoring (implemented)
 
-`stations/selector.py` implements the full siting pipeline. The draft definition is in `docs/station_lane_connectivity.md`; tests are in `tests/test_stations.py`.
+`stations/selector.py` implements the full siting pipeline. The draft definition is in `docs/specs/station_lane_connectivity.md`; tests are in `tests/test_stations.py`.
 
 1. **Candidate filtering** (`filter_candidate_cells`): keep H3 cells with population ≥ 100 whose centre is more than 350 m from every existing station. Distance is straight-line in EPSG:23700, a lower bound on walking distance; it must be replaced by walking-network distance once §6.2 lands (D15).
 2. **Lane connectivity** (`compute_lane_connectivity`): sum the length of dedicated-lane segments within 400 m of the cell centre, clipped to that circle, restricted to lane-network components that touch an existing station. Two lane segments are in the same component when they share a rounded endpoint; a component touches a station when one of its segments lies within 200 m of it. A lane in either direction counts, and reverse duplicates are collapsed. A cell with no qualifying lane scores exactly 0.0.
@@ -307,7 +307,7 @@ The Makefile target `make dashboard` starts the app. It was not exercised while 
 
 ### 6.8 Profiling and traceability (partial)
 
-`profiling/profiler.py` provides `profile_dataset`, which returns row count, column names, and null counts. The traceability report generator raises `NotImplementedError`. The written deliverables that support profiling exist: `docs/data_dictionary.md` (all tables, columns, constraints, cross-table links, and open questions) and `docs/source_inventory.md` (licences and attribution for OSM, WorldPop, GHSL, BKK Futár, and real GPS data).
+`profiling/profiler.py` provides `profile_dataset`, which returns row count, column names, and null counts. The traceability report generator raises `NotImplementedError`. The written deliverables that support profiling exist: `docs/reference/data_dictionary.md` (all tables, columns, constraints, cross-table links, and open questions) and `docs/reference/source_inventory.md` (licences and attribution for OSM, WorldPop, GHSL, BKK Futár, and real GPS data).
 
 ---
 
@@ -354,7 +354,7 @@ Population is the gridded people count summed over the cell. Lane connectivity i
 - Corridors are compared at edge level (scores and ranks) and then aggregated. Each corridor is labelled by the scenarios in which it ranks among the top corridors (cut-off defined in the appendix): robust if it appears in all three, station-dependent otherwise.
 - Output is a scenario comparison, not a forecast.
 
-The runner (`run_all_scenarios`) is a stub, so nothing yet runs the three scenarios end to end. Siting for both strategies exists. Two pieces of the comparison are implemented and tested on fixtures: `check_scenarios_comparable` fails when the seed, N, spacing, walk distance or beta differ between runs, and `build_scenario_comparison_view` labels corridors and edges robust or station-dependent (top-k default 10, per `docs/evaluation_metrics.md` §5). The view has not been run on real scores, which wait for the processed edges and routes.
+The runner (`run_all_scenarios`) is a stub, so nothing yet runs the three scenarios end to end. Siting for both strategies exists. Two pieces of the comparison are implemented and tested on fixtures: `check_scenarios_comparable` fails when the seed, N, spacing, walk distance or beta differ between runs, and `build_scenario_comparison_view` labels corridors and edges robust or station-dependent (top-k default 10, per `docs/specs/evaluation_metrics.md` §5). The view has not been run on real scores, which wait for the processed edges and routes.
 
 ---
 
@@ -550,11 +550,11 @@ Built-in boundaries of what the results can claim; each is documented in the met
 ### 14.1 Data, access, and licensing
 
 - Ratify the real-data acceptance deadline (proposed: end of week 4) and record what happens if no data arrives.
-- ~~Obtain BKK's approval for the Futár API key.~~ Resolved 2026-11-04: BKK confirmed the key was approved automatically; requests at most every 5 seconds are acceptable (`docs/ingestion_notes.md` §1).
-- ~~Resolve BKK Futár licensing, attribution, and raw-snapshot redistribution terms.~~ Resolved 2026-11-04: CC BY 4.0, attribution "Data source: BKK Zrt., CC BY 4.0" (`docs/source_inventory.md` §4). The dashboard shows it below the map.
+- ~~Obtain BKK's approval for the Futár API key.~~ Resolved 2026-11-04: BKK confirmed the key was approved automatically; requests at most every 5 seconds are acceptable (`docs/reference/ingestion_notes.md` §1).
+- ~~Resolve BKK Futár licensing, attribution, and raw-snapshot redistribution terms.~~ Resolved 2026-11-04: CC BY 4.0, attribution "Data source: BKK Zrt., CC BY 4.0" (`docs/reference/source_inventory.md` §4). The dashboard shows it below the map.
 - Record the OSM extract date and store or document the frozen graph artifact behind the `budapest_osm_2026w1` label.
 - ~~Confirm the exact DEM product and version behind `copernicus_dem_30m`.~~ Resolved 2026-11-08: Copernicus DEM GLO-30, 2021 release on AWS, tiles `N47_00_E018_00` and `N47_00_E019_00`, config key `copernicus_glo30_2021`. The comparison with SRTM, the Budapest Open Data Atlas and Lechner DDM-5, and the sampling rules for #31, are in `docs/decisions/dem_source.md`.
-- ~~Confirm the population product, year, and licence: config names `worldpop_2026_100m`, while the source inventory still lists WorldPop versus GHSL as unresolved.~~ Resolved 2026-11-08: WorldPop R2025A v1, constrained, epoch 2026, under ODbL 1.0, checksum `e13123be…f5fd` (`docs/source_inventory.md` §2). The WorldPop-versus-GHSL comparison behind the choice, including GHSL's +9.8% Budapest bias, is in `docs/population_source.md`.
+- ~~Confirm the population product, year, and licence: config names `worldpop_2026_100m`, while the source inventory still lists WorldPop versus GHSL as unresolved.~~ Resolved 2026-11-08: WorldPop R2025A v1, constrained, epoch 2026, under ODbL 1.0, checksum `e13123be…f5fd` (`docs/reference/source_inventory.md` §2). The WorldPop-versus-GHSL comparison behind the choice, including GHSL's +9.8% Budapest bias, is in `docs/decisions/population_source.md`.
 
 ### 14.2 Network and geometry
 

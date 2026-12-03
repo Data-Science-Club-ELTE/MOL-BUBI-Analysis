@@ -1,4 +1,4 @@
-"""Corridor-constrained shortest path map-matching seam (docs/map_matching_plan.md)."""
+"""Corridor-constrained shortest path map-matching seam (docs/plans/map_matching_plan.md)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pandas as pd
 
 
 class CorridorMatcher:
-    """Map-match one GPS trace to edges of the frozen graph (docs/map_matching_plan.md).
+    """Map-match one GPS trace to edges of the frozen graph (docs/plans/map_matching_plan.md).
 
     Attributes:
         edges: Directed graph edges (GeoDataFrame adhering to EdgesSchema).
@@ -47,7 +47,7 @@ class CorridorMatcher:
         """
         raise NotImplementedError(
             "CorridorMatcher algorithm is tracked in the follow-up map-matching issue. "
-            "See docs/map_matching_plan.md."
+            "See docs/plans/map_matching_plan.md."
         )
 
 

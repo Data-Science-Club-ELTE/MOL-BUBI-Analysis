@@ -5,7 +5,7 @@ Steps:
 1. Clone the repository into a temporary directory and check out ``--ref``. Only
    committed files take part; uncommitted changes in the source checkout are ignored.
 2. Restore the git-ignored raw inputs from ``--raw-dir``, as described in
-   docs/ingestion_notes.md section 10.
+   docs/reference/ingestion_notes.md section 10.
 3. Run the documented commands in the clone: ``make install`` (only with ``--install``)
    and ``make run-pipeline``.
 4. Report one line per processed table:

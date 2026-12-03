@@ -1,6 +1,6 @@
 """Gravity-style synthetic trip demand generator.
 
-Model (see docs/gravity_model_spec.md):
+Model (see docs/specs/gravity_model_spec.md):
 
     T_ij = C * P_i * P_j * exp(-beta * d_ij)        for i != j
     sum_ij T_ij = k * sum_i P_i                      (fixes C)

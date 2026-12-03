@@ -8,9 +8,9 @@ the dashboard. It gives CS4 (dashboard owner) and the Data Science member
 requirements they can build and test against.
 
 Metric IDs (M1, M6, M11, M13, M14) and the top-k = 10 default are defined in
-`docs/evaluation_metrics.md` (issue #18, branch `feature/18-metrics-specification`).
+`docs/specs/evaluation_metrics.md` (issue #18, branch `feature/18-metrics-specification`).
 Table and column names come from `src/bubi/contracts/schemas.py` and
-`docs/data_dictionary.md`. All names in this document have been verified against
+`docs/reference/data_dictionary.md`. All names in this document have been verified against
 those files unless marked "unverified".
 
 Audience: teammates (CS4, Data Science MSc) and professors. No GIS expertise is
@@ -77,7 +77,7 @@ that scenario's data.
 
 | Field | Value |
 |-------|-------|
-| **Description** | When the difference toggle is on, shade H3 cells that are newly served under the active scenario. A cell is newly served if it is within 350 m of a proposed station and not within 350 m of any existing station (see metric M1 in `docs/evaluation_metrics.md`). Colour cells by their population value (suggested: light-to-dark orange gradient). |
+| **Description** | When the difference toggle is on, shade H3 cells that are newly served under the active scenario. A cell is newly served if it is within 350 m of a proposed station and not within 350 m of any existing station (see metric M1 in `docs/specs/evaluation_metrics.md`). Colour cells by their population value (suggested: light-to-dark orange gradient). |
 | **Tables and columns** | `population`: `cell_id`, `population`. `stations`: `station_id`, `lat`, `lon`. `station_candidates`: `scenario`, `cell_id`, `rank`. |
 | **Module** | Dashboard (`src/bubi/dashboard/app.py`) for the map layer. The newly-served-population calculation itself can live in `src/bubi/scenarios/runner.py` or a helper in `src/bubi/stations/`. |
 | **Status** | **Needs new code.** The population H3 layer exists (toggle "Population (H3 cells)"), but it currently shows all cells. A filter to identify and shade only newly served cells needs to be implemented. The distance calculation uses straight-line distance in EPSG:23700 (design decision D15). |
@@ -99,7 +99,7 @@ that scenario's data.
 
 | Field | Value |
 |-------|-------|
-| **Description** | Classify network elements at the edge level first. An edge is robust if it appears in the top-k (k = 10, per `docs/evaluation_metrics.md` section 5) in all three scenarios (`baseline`, `lane_aware`, `population_only`). An edge is station-dependent if it is in the top-k of at least one scenario but not all three. Corridors are built separately per scenario, so the same road can get different `corridor_id`s; `edge_id` is the same in every scenario, so it avoids showing one road as two corridors.<br><br>**Note for reviewer (corridor label from edges):** In `build_scenario_comparison_view` (`src/bubi/scenarios/runner.py`), corridors are matched across scenarios into groups whenever they share at least one directed edge (`edge_id`). Chains of shared edges form a single corridor group. For each scenario, the group evaluates the best rank of any corridor of that scenario covering any of the group's edges. A corridor group is labelled robust if it reaches the top-k (rank &le; k) in all three scenarios (`baseline`, `lane_aware`, `population_only`), and station-dependent if it is in the top-k of fewer than three scenarios. Individual edges in the view retain their own edge-level robustness labels. Labels are displayed in the map tooltips, the detail panel (wireframe Area 7), and the recommendations table (wireframe Area 9). |
+| **Description** | Classify network elements at the edge level first. An edge is robust if it appears in the top-k (k = 10, per `docs/specs/evaluation_metrics.md` section 5) in all three scenarios (`baseline`, `lane_aware`, `population_only`). An edge is station-dependent if it is in the top-k of at least one scenario but not all three. Corridors are built separately per scenario, so the same road can get different `corridor_id`s; `edge_id` is the same in every scenario, so it avoids showing one road as two corridors.<br><br>**Note for reviewer (corridor label from edges):** In `build_scenario_comparison_view` (`src/bubi/scenarios/runner.py`), corridors are matched across scenarios into groups whenever they share at least one directed edge (`edge_id`). Chains of shared edges form a single corridor group. For each scenario, the group evaluates the best rank of any corridor of that scenario covering any of the group's edges. A corridor group is labelled robust if it reaches the top-k (rank &le; k) in all three scenarios (`baseline`, `lane_aware`, `population_only`), and station-dependent if it is in the top-k of fewer than three scenarios. Individual edges in the view retain their own edge-level robustness labels. Labels are displayed in the map tooltips, the detail panel (wireframe Area 7), and the recommendations table (wireframe Area 9). |
 | **Tables and columns** | `edge_scores`: `scenario`, `edge_id`, `rank`, `score`. `corridors`: `scenario`, `corridor_id`, `edge_ids`, `rank`, `score`. `edges`: `edge_id`, `geometry`. Compare by matching `edge_id` across scenarios. Do not join on `corridor_id` across scenarios. |
 | **Module** | Scenarios (`src/bubi/scenarios/runner.py`, function `build_scenario_comparison_view`). Dashboard (`src/bubi/dashboard/app.py`) displays the labels. |
 | **Status** | **Available in scenario module; needs dashboard wiring.** `build_scenario_comparison_view` in `src/bubi/scenarios/runner.py` is implemented and classifies both edge rows and corridor groups across scenarios. The dashboard needs to consume this view and display the labels on map layers and tables. |
@@ -143,7 +143,7 @@ that scenario's data.
 
 | Field | Value |
 |-------|-------|
-| **Description** | Display the pairwise Jaccard overlap between the top-k directed edge sets across scenarios (M14 in `docs/evaluation_metrics.md`). This is a number between 0 and 1 showing how much the top recommendations agree. Compare scenarios at the edge level using edge sets extracted from top-k `edge_scores` or unique `edge_ids` of top-k corridors; do not join on `corridor_id` across scenarios. Show in the scenario comparison area. |
+| **Description** | Display the pairwise Jaccard overlap between the top-k directed edge sets across scenarios (M14 in `docs/specs/evaluation_metrics.md`). This is a number between 0 and 1 showing how much the top recommendations agree. Compare scenarios at the edge level using edge sets extracted from top-k `edge_scores` or unique `edge_ids` of top-k corridors; do not join on `corridor_id` across scenarios. Show in the scenario comparison area. |
 | **Tables and columns** | `edge_scores`: `scenario`, `edge_id`, `rank`. Or `corridors`: `scenario`, `corridor_id`, `edge_ids`, `rank`. For each scenario, collect the set of `edge_id` values where `rank` is between 1 and k. Compute the Jaccard similarity (intersection size divided by union size). |
 | **Module** | Scenarios (`src/bubi/scenarios/runner.py`, or calculated in dashboard). Dashboard displays the result. |
 | **Status** | **Available in scenario module; needs dashboard wiring.** `build_scenario_comparison_view` in `src/bubi/scenarios/runner.py` provides edge-level scenario presence and ranks. Calculating pairwise Jaccard overlap across the three scenarios and displaying it in the comparison area needs dashboard wiring. |
@@ -165,7 +165,7 @@ that scenario's data.
 
 | Field | Value |
 |-------|-------|
-| **Description** | The scenario comparison area (wireframe Area 8) shows a table with one row per scenario. Columns include: scenario name, proposed station count, corridor count, synthetic trips (absolute), newly served population (M1, absolute), population per km of corridor (M6), demand per newly served person (M11), and robust corridor share (M13). For `baseline`, M1 is 0 and M6, M11 and M13 are not applicable (show a dash). Robust corridor share (M13) is evaluated across scenarios at the edge level using the share of top-k edges present in all three scenarios per `docs/evaluation_metrics.md` section 2, without joining on `corridor_id`. |
+| **Description** | The scenario comparison area (wireframe Area 8) shows a table with one row per scenario. Columns include: scenario name, proposed station count, corridor count, synthetic trips (absolute), newly served population (M1, absolute), population per km of corridor (M6), demand per newly served person (M11), and robust corridor share (M13). For `baseline`, M1 is 0 and M6, M11 and M13 are not applicable (show a dash). Robust corridor share (M13) is evaluated across scenarios at the edge level using the share of top-k edges present in all three scenarios per `docs/specs/evaluation_metrics.md` section 2, without joining on `corridor_id`. |
 | **Tables and columns** | `station_candidates`: `scenario`, `rank` (count non-null ranks). `corridors`: `scenario`, `corridor_id`, `rank`. `routes`: `scenario`, `trip_count`. `population`, `stations`, `station_candidates` (for M1). `edges`: `edge_id`, `length_m` (for M6). `edge_scores`: `scenario`, `edge_id`, `rank` (for M13 edge-level robustness). |
 | **Module** | Dashboard (`src/bubi/dashboard/app.py`, function `render_scenario_comparison`). |
 | **Status** | **Needs new code.** The current comparison table shows proposed stations, corridors and synthetic trips. Adding M1, M6, M11 and M13 requires implementing the metric calculations (see R7, R8, R9, R10) and adding columns to the table in `render_scenario_comparison`. |
@@ -254,8 +254,8 @@ Use this checklist to track progress. Each item maps to a requirement above.
 - Technical design: `bubi-technical-design.md`, sections 6.7, 7.3, 9.1, 13.2
 - Dashboard wireframe: `src/bubi/dashboard/WIREFRAME.md`
 - Dashboard code: `src/bubi/dashboard/app.py`
-- Data dictionary: `docs/data_dictionary.md`
+- Data dictionary: `docs/reference/data_dictionary.md`
 - Contract schemas: `src/bubi/contracts/schemas.py`
-- Evaluation metrics spec: `docs/evaluation_metrics.md` (issue #18)
-- Demo storyboard: `docs/demo_storyboard.md` (this issue, #34)
+- Evaluation metrics spec: `docs/specs/evaluation_metrics.md` (issue #18)
+- Demo storyboard: `docs/plans/demo_storyboard.md` (this issue, #34)
 - Scenario runner stub: `src/bubi/scenarios/runner.py`

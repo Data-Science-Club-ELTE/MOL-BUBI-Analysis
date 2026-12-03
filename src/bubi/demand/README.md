@@ -60,4 +60,4 @@ You do not need to wait for real BKK data or OSMnx networks:
 ---
 
 ## 4. Status
-Implemented. See `docs/gravity_model_spec.md` and `tests/test_gravity.py`.
+Implemented. See `docs/specs/gravity_model_spec.md` and `tests/test_gravity.py`.

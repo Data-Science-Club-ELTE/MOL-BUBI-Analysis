@@ -1,4 +1,4 @@
-r"""Write docs/traceability_report.md: recompute top corridors and selected stations (#56).
+r"""Write docs/reports/traceability_report.md: recompute top corridors and selected stations (#56).
 
 Run from the repository root after `make install`:
 
@@ -29,7 +29,7 @@ def main() -> None:
     parser.add_argument("--fixtures-dir", type=Path, default=Path("tests/fixtures"))
     parser.add_argument("--config", type=Path, default=Path("config/default_config.yaml"))
     parser.add_argument("--top-k", type=int, default=DEFAULT_TOP_K)
-    parser.add_argument("--out", type=Path, default=Path("docs/traceability_report.md"))
+    parser.add_argument("--out", type=Path, default=Path("docs/reports/traceability_report.md"))
     args = parser.parse_args()
 
     scoring = yaml.safe_load(args.config.read_text(encoding="utf-8"))["station_scoring"]

@@ -1,4 +1,4 @@
-"""Write docs/quality_report_week2.md: quality checks for stations, population and edges (#17).
+"""Write docs/reports/quality_report_week2.md: quality checks for stations, population and edges (#17).
 
 Run from the repository root after `make install`:
 
@@ -15,7 +15,7 @@ from bubi.contracts.io import load_contract_table
 from bubi.profiling import build_quality_report, profile_dataset
 
 # Futár snapshot 2026-10-18: 925 records, of which 704 are fixed ("virtual") stations.
-# Source: docs/ingestion_notes.md sections 4 and 8.
+# Source: docs/reference/ingestion_notes.md sections 4 and 8.
 FUTAR_STATION_COUNT = 704
 
 
@@ -26,7 +26,7 @@ def main() -> None:
     parser.add_argument("--edges", default="data/processed/edges.parquet")
     parser.add_argument("--futar-count", type=int, default=FUTAR_STATION_COUNT)
     parser.add_argument("--official-population", type=float, default=None)
-    parser.add_argument("--out", default="docs/quality_report_week2.md")
+    parser.add_argument("--out", default="docs/reports/quality_report_week2.md")
     args = parser.parse_args()
 
     options = {
@@ -47,7 +47,7 @@ def main() -> None:
 
     notes.append(
         f"Futár reference count: {args.futar_count} fixed stations "
-        "(snapshot 2026-10-18, docs/ingestion_notes.md §4 and §8)."
+        "(snapshot 2026-10-18, docs/reference/ingestion_notes.md §4 and §8)."
     )
     report = build_quality_report(profiles, title="Data Quality Report: Week 2", notes=notes)
 

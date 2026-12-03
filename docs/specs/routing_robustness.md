@@ -59,7 +59,7 @@ The router gracefully handles edge cases:
 
 The ingestion pipeline converts real trip records and GPS coordinates into observed routes (`route_type = "observed"`) via `bubi.ingestion.observed_routes.convert_observed_routes()`.
 
-To prevent code duplication and maintain a single source of truth for observed routes, the routing module does not build redundant `routes` rows directly. Instead, per the agreed handoff contract (`docs/map_matching_plan.md` §5), routing exposes the matcher callable:
+To prevent code duplication and maintain a single source of truth for observed routes, the routing module does not build redundant `routes` rows directly. Instead, per the agreed handoff contract (`docs/plans/map_matching_plan.md` §5), routing exposes the matcher callable:
 
 ```python
 from bubi.ingestion.observed_routes import convert_observed_routes

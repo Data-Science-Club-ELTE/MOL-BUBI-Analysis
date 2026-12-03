@@ -39,16 +39,16 @@ candidate or lane connectivity in `population_only`, which does not use it.
 
 | Recommendation | Field | Recomputed with | Required by |
 |---|---|---|---|
-| corridor | volume | `calculate_edge_route_volumes(routes)` | docs/demo_storyboard.md step 3 |
-| corridor | gap length | `edges.length_m` where `has_dedicated_lane` is False | docs/demo_storyboard.md step 3 |
-| corridor | continuity factor | `calculate_continuity_factors` | docs/demo_storyboard.md step 3 |
-| corridor | score | `detect_gaps_and_score_edges`, `merge_edges_into_corridors` | docs/demo_storyboard.md step 3; docs/evaluation_metrics.md metric 4 |
-| corridor | rank | `detect_gaps_and_score_edges`, `merge_edges_into_corridors` | docs/demo_storyboard.md step 3; docs/evaluation_metrics.md metric 4 |
-| corridor | robustness label | `build_scenario_comparison_view` | docs/demo_storyboard.md step 3 and step 4; docs/evaluation_metrics.md metric 4 |
-| station | population | `population.population` of the candidate cell | docs/demo_storyboard.md step 3; docs/evaluation_metrics.md metric 1 |
-| station | lane connectivity | `compute_lane_connectivity(edges, stations)` | docs/demo_storyboard.md step 3 |
-| station | score | `select_proposed_stations` | docs/demo_storyboard.md step 3 |
-| station | rank | `select_proposed_stations` | docs/evaluation_metrics.md section 1 (selected means `rank` is not null) |
+| corridor | volume | `calculate_edge_route_volumes(routes)` | docs/plans/demo_storyboard.md step 3 |
+| corridor | gap length | `edges.length_m` where `has_dedicated_lane` is False | docs/plans/demo_storyboard.md step 3 |
+| corridor | continuity factor | `calculate_continuity_factors` | docs/plans/demo_storyboard.md step 3 |
+| corridor | score | `detect_gaps_and_score_edges`, `merge_edges_into_corridors` | docs/plans/demo_storyboard.md step 3; docs/specs/evaluation_metrics.md metric 4 |
+| corridor | rank | `detect_gaps_and_score_edges`, `merge_edges_into_corridors` | docs/plans/demo_storyboard.md step 3; docs/specs/evaluation_metrics.md metric 4 |
+| corridor | robustness label | `build_scenario_comparison_view` | docs/plans/demo_storyboard.md step 3 and step 4; docs/specs/evaluation_metrics.md metric 4 |
+| station | population | `population.population` of the candidate cell | docs/plans/demo_storyboard.md step 3; docs/specs/evaluation_metrics.md metric 1 |
+| station | lane connectivity | `compute_lane_connectivity(edges, stations)` | docs/plans/demo_storyboard.md step 3 |
+| station | score | `select_proposed_stations` | docs/plans/demo_storyboard.md step 3 |
+| station | rank | `select_proposed_stations` | docs/specs/evaluation_metrics.md section 1 (selected means `rank` is not null) |
 
 ## Top corridors
 

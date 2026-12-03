@@ -11,7 +11,7 @@ The dashboard is `src/bubi/dashboard/app.py`, run with `make dashboard`.
 The wireframe layout is documented in `src/bubi/dashboard/WIREFRAME.md`.
 
 Metric IDs (M1, M6, M11, M13, M14) and the top-k = 10 default are defined in
-`docs/evaluation_metrics.md` (issue #18, branch `feature/18-metrics-specification`).
+`docs/specs/evaluation_metrics.md` (issue #18, branch `feature/18-metrics-specification`).
 
 Audience: teammates and professors. No GIS expertise is assumed.
 
@@ -65,7 +65,7 @@ Audience: teammates and professors. No GIS expertise is assumed.
 | **User action** | Scroll down to the "Scenario comparison" section. Turn on "Show difference vs baseline". Read the comparison table and the robust/station-dependent labels on the corridor maps. |
 | **Presenter says** | "We compare three scenarios to find corridors that are needed regardless of which stations are built: robust corridors appear in the top-10 of all three scenarios, while station-dependent ones shift with the expansion strategy." |
 | **D5 label visible** | Yes. All three scenarios use synthetic trips and routes. |
-| **Dashboard status** | **Partially exists.** The three small maps and the basic comparison table (proposed stations, corridors, synthetic trips) are implemented. **Not yet built:** the "Show difference vs baseline" toggle is present but disabled (checkbox in sidebar, labelled "Week 5"); the difference layers (new stations, newly served cells, rank-changed edges); newly served population (M1), population per km (M6), demand per newly served person (M11) and robust corridor share (M13) metrics; edge-level and corridor robust vs station-dependent labels. These depend on `build_scenario_comparison_view` in `src/bubi/scenarios/runner.py` (which classifies at the edge level and groups corridors by shared edges). See `docs/scenario_comparison_requirements.md` for the full specification. |
+| **Dashboard status** | **Partially exists.** The three small maps and the basic comparison table (proposed stations, corridors, synthetic trips) are implemented. **Not yet built:** the "Show difference vs baseline" toggle is present but disabled (checkbox in sidebar, labelled "Week 5"); the difference layers (new stations, newly served cells, rank-changed edges); newly served population (M1), population per km (M6), demand per newly served person (M11) and robust corridor share (M13) metrics; edge-level and corridor robust vs station-dependent labels. These depend on `build_scenario_comparison_view` in `src/bubi/scenarios/runner.py` (which classifies at the edge level and groups corridors by shared edges). See `docs/specs/scenario_comparison_requirements.md` for the full specification. |
 
 ---
 
@@ -134,6 +134,6 @@ to run before presenting. Complete them the day before the demo.
 - Technical design: `bubi-technical-design.md`, sections 6.7, 7.3, 9.1, 13.2
 - Dashboard wireframe: `src/bubi/dashboard/WIREFRAME.md`
 - Dashboard code: `src/bubi/dashboard/app.py`
-- Evaluation metrics spec: `docs/evaluation_metrics.md` (issue #18)
-- Scenario comparison requirements: `docs/scenario_comparison_requirements.md` (this issue, #34)
+- Evaluation metrics spec: `docs/specs/evaluation_metrics.md` (issue #18)
+- Scenario comparison requirements: `docs/specs/scenario_comparison_requirements.md` (this issue, #34)
 - Scenario runner stub: `src/bubi/scenarios/runner.py`

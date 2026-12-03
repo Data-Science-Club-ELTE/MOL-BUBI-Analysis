@@ -9,7 +9,7 @@ and returns one ScenarioSummary; switching scenario only selects a key from that
 All functions here return data. The Streamlit layer in bubi.dashboard.app does the
 drawing and printing.
 
-Metric IDs follow docs/evaluation_metrics.md: M1 newly served population, M6 newly
+Metric IDs follow docs/specs/evaluation_metrics.md: M1 newly served population, M6 newly
 served people per km of new corridor, M11 demand per newly served person, M13 share of
 top-k edges that are robust.
 """

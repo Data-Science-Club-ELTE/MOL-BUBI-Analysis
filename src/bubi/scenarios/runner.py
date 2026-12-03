@@ -35,7 +35,7 @@ from bubi.routing.snapping import ANALYSIS_CRS, EXCHANGE_CRS
 SCENARIOS = ("baseline", "lane_aware", "population_only")
 _TO_METRES = Transformer.from_crs(EXCHANGE_CRS, ANALYSIS_CRS, always_xy=True)
 
-# Top-k cut-off proposed in docs/evaluation_metrics.md section 5.
+# Top-k cut-off proposed in docs/specs/evaluation_metrics.md section 5.
 DEFAULT_TOP_K = 10
 
 # Parameters that must be identical in all three scenario runs, with where each lives in
@@ -445,7 +445,7 @@ def build_scenario_comparison_view(
 ) -> pd.DataFrame:
     """Compare corridors and edges across scenarios and flag robust vs. station-dependent.
 
-    Classification (docs/evaluation_metrics.md, Metric 4):
+    Classification (docs/specs/evaluation_metrics.md, Metric 4):
         - ``robust``: in the top ``top_k`` of all three scenarios.
         - ``station_dependent``: in the top ``top_k`` of at least one scenario but not all
           three. ``scenarios_top_k`` says which ones, so an item that is in exactly two
@@ -453,7 +453,7 @@ def build_scenario_comparison_view(
           only once proposed stations exist; ``baseline`` alone means it disappears after
           expansion).
 
-    Top-k cut-off: the default ``top_k = 10`` is the proposal in docs/evaluation_metrics.md
+    Top-k cut-off: the default ``top_k = 10`` is the proposal in docs/specs/evaluation_metrics.md
     section 5. It matches the N = 10 proposed stations, fits one dashboard table without
     scrolling, and is a realistic size for one planning cycle. The document asks to test
     k = 5 and k = 20 as well, and marks 10 as awaiting project leader confirmation.

@@ -194,7 +194,7 @@ def run(out_dir: Path = DEFAULT_OUT_DIR, api_key: str | None = None) -> int:
 
     if status != 200 or meta["station_count"] is None:
         print(
-            "Snapshot is NOT usable. Copy the details into docs/ingestion_notes.md.",
+            "Snapshot is NOT usable. Copy the details into docs/reference/ingestion_notes.md.",
             file=sys.stderr,
         )
         return 1

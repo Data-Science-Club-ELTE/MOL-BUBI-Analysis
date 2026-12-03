@@ -5,8 +5,8 @@ Unconfirmed items are marked **UNRESOLVED** rather than assumed.
 | Source | Used for | Licence | Attribution required | Access | Status |
 |---|---|---|---|---|---|
 | OpenStreetMap (via OSMnx) | `edges` | ODbL 1.0 | Yes | Free, no key | Confirmed |
-| WorldPop (R2025A v1, constrained, epoch 2026) | `population` | ODbL 1.0 | Yes | Free, no key | **Chosen** — `docs/population_source.md` |
-| GHSL GHS-POP (EC JRC, R2023A, epoch 2025) | `population` (alternative) | CC BY 4.0 | Yes | Free, no key | Evaluated, not used — `docs/population_source.md` |
+| WorldPop (R2025A v1, constrained, epoch 2026) | `population` | ODbL 1.0 | Yes | Free, no key | **Chosen** — `docs/decisions/population_source.md` |
+| GHSL GHS-POP (EC JRC, R2023A, epoch 2025) | `population` (alternative) | CC BY 4.0 | Yes | Free, no key | Evaluated, not used — `docs/decisions/population_source.md` |
 | BKK FUTÁR API | `stations` | CC BY 4.0 | Yes | Free API key required (approved) | Confirmed by BKK, 2026-11-04 |
 | Copernicus DEM GLO-30 (2021 release) | node elevations, edge `grade` | Copernicus WorldDEM-30 licence (free, redistribution allowed) | Yes | Free, no key | **Chosen** — `docs/decisions/dem_source.md` |
 
@@ -25,7 +25,7 @@ Unconfirmed items are marked **UNRESOLVED** rather than assumed.
 
 ## 2. WorldPop
 
-Chosen source for `population`; the comparison and decision are in `docs/population_source.md`.
+Chosen source for `population`; the comparison and decision are in `docs/decisions/population_source.md`.
 
 - **Dataset:** Individual countries 2015–2030 (100 m), **R2025A v1**, Hungary, **constrained**, epoch **2026** (`hun_pop_2026_CN_100m_R2025A_v1`). Units are people per cell, not density. Grid is 3 arc-second EPSG:4326, about 5,777 m² per cell at Budapest's latitude.
 - **Used by:** Population → `population`
@@ -33,14 +33,14 @@ Chosen source for `population`; the comparison and decision are in `docs/populat
 - **Restrictions:** Share-alike. A published Derivative Database — including the `population` table, any committed sample of it, and any database combining it with the OSM-derived `edges` — must be offered under ODbL with attribution. Code is unaffected.
 - **Attribution:** see the required string at the end of this file.
 - **Access:** Free download, no registration: https://data.worldpop.org/GIS/Population/Global_2015_2030/R2025A/2026/HUN/v1/100m/constrained/hun_pop_2026_CN_100m_R2025A_v1.tif (16.6 MiB). DOI 10.5258/SOTON/WP00839, produced 2025-09-01.
-- **Checksum:** `e13123be2f47f7d56337e41b7a1c80f7f26270c4a06d05b0789134e9a982f5fd` (country file, 17,380,869 bytes). Every population figure in `docs/population_source.md` was computed from this file. R2025A is an **alpha** release that WorldPop says may change, so re-check the checksum on any re-download.
+- **Checksum:** `e13123be2f47f7d56337e41b7a1c80f7f26270c4a06d05b0789134e9a982f5fd` (country file, 17,380,869 bytes). Every population figure in `docs/decisions/population_source.md` was computed from this file. R2025A is an **alpha** release that WorldPop says may change, so re-check the checksum on any re-download.
 - **Open questions:**
   - WorldPop publishes one licence rule, not a per-country table; the ODbL reading above follows from that rule plus the release statement. Ask WorldPop to confirm in writing if the status becomes material to BKK or to a publication. **UNRESOLVED**
   - R2025A may be superseded by a final release; re-run the comparison if the checksum changes. **UNRESOLVED**
 
 ## 3. GHSL (Global Human Settlement Layer), EC Joint Research Centre
 
-Evaluated against WorldPop and not adopted; the numbers are in `docs/population_source.md`. It stays the documented fallback if a deliverable must remain CC BY-only.
+Evaluated against WorldPop and not adopted; the numbers are in `docs/decisions/population_source.md`. It stays the documented fallback if a deliverable must remain CC BY-only.
 
 - **Dataset evaluated:** GHS-POP **R2023A**, epoch **2025**, 3 arc-second product `GHS_POP_E2025_GLOBE_R2023A_4326_3ss_V1_0` (tile R5_C20). Units are people per cell.
 - **Used by:** Population → `population` (alternative only)
@@ -58,7 +58,7 @@ Evaluated against WorldPop and not adopted; the numbers are in `docs/population_
 - **Attribution:** "Data source: BKK Zrt., CC BY 4.0", with a link to https://creativecommons.org/licenses/by/4.0/. It must be visible on the dashboard.
 - **Access:** Requires registering at https://opendata.bkk.hu and requesting a free API key. The key must **not** be committed to the repo (use an environment variable or a git-ignored config file).
 - **Open questions:**
-  - Key approval: approved automatically when requested on 2026-10-18; confirmed by BKK on 2026-11-04. **Resolved** (details: `docs/ingestion_notes.md` §1)
+  - Key approval: approved automatically when requested on 2026-10-18; confirmed by BKK on 2026-11-04. **Resolved** (details: `docs/reference/ingestion_notes.md` §1)
   - Can raw API responses or snapshots be stored and shared? CC BY 4.0 permits sharing with attribution. Keeping raw snapshots out of git is now a team choice (size, reproducibility), not a licence requirement. **Resolved**
   - Rate limits? None officially published; BKK says one request every 5 seconds or less often is acceptable, and keys used abusively may be disabled. **Resolved**
   - Does the API still include MOL Bubi station data? Yes: the 2026-10-18 snapshot has 925 station records, and BKK says no other public MOL Bubi source exists. **Resolved**

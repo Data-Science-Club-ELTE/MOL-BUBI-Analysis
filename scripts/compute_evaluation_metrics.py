@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Compute the metrics of docs/evaluation_metrics.md on the fixture run (issue #75).
+"""Compute the metrics of docs/specs/evaluation_metrics.md on the fixture run (issue #75).
 
 From the repository root, after `make install`:
 
     .venv/Scripts/python.exe scripts/compute_evaluation_metrics.py   # Windows
     .venv/bin/python scripts/compute_evaluation_metrics.py           # macOS / Linux
 
-It prints the Markdown tables that docs/evaluation_report.md carries. A test checks that
+It prints the Markdown tables that docs/reports/evaluation_report.md carries. A test checks that
 the report holds this exact output, so after any data change rerun it and paste the
 result into the report. Every table is validated against its contract schema on load.
 """
@@ -48,7 +48,7 @@ TABLES = (
 )
 EXPANSION = SCENARIOS[1:]  # the scenarios with proposed stations
 
-# Metrics the specification itself defers (docs/evaluation_metrics.md section 4).
+# Metrics the specification itself defers (docs/specs/evaluation_metrics.md section 4).
 DEFERRED = [
     (
         "M4",
@@ -188,7 +188,7 @@ def reselected_population_only(
 def compute_metrics(
     tables: dict[str, pd.DataFrame], config: dict[str, Any], top_k: int = DEFAULT_TOP_K
 ) -> dict[str, Any]:
-    """Every computable metric of docs/evaluation_metrics.md, per scenario and across them.
+    """Every computable metric of docs/specs/evaluation_metrics.md, per scenario and across them.
 
     Raises:
         ValueError: if a top-k corridor uses an edge that is not in the edges table.
@@ -289,7 +289,7 @@ def _num(value: float | None, digits: int = 2, missing: str = "n/a") -> str:
 
 
 def format_report(result: dict[str, Any]) -> str:
-    """The Markdown tables for docs/evaluation_report.md, ASCII only."""
+    """The Markdown tables for docs/reports/evaluation_report.md, ASCII only."""
     p, sc = result["params"], result["scenarios"]
     k, n = p["top_k"], p["candidate_n"]
     na = "n/a (baseline)"

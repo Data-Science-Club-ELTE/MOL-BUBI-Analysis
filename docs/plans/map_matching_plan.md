@@ -101,7 +101,7 @@ import pandas as pd
 
 
 class CorridorMatcher:
-    """Map-match one GPS trace to edges of the frozen graph (docs/map_matching_plan.md)."""
+    """Map-match one GPS trace to edges of the frozen graph (docs/plans/map_matching_plan.md)."""
 
     drops: Counter[str]  # outside_study_area, gap, no_path_in_corridor
     suspect: list[str]  # trip IDs with a suspect length ratio

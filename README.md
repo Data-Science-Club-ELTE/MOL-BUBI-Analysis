@@ -95,7 +95,7 @@ All data passing between modules is strictly validated using [Pandera](https://p
 
 ### Prerequisite
 
-The `stations` stage reads the frozen Futár snapshot named in `config/default_config.yaml` (`stations.snapshot_file`). `data/raw/` is git-ignored, so restore the file first as described in `docs/ingestion_notes.md` §10.2. Without it the run stops at `stations` with `FAILED`.
+The `stations` stage reads the frozen Futár snapshot named in `config/default_config.yaml` (`stations.snapshot_file`). `data/raw/` is git-ignored, so restore the file first as described in `docs/reference/ingestion_notes.md` §10.2. Without it the run stops at `stations` with `FAILED`.
 
 ### Stage order
 
@@ -114,11 +114,11 @@ The `stations` stage reads the frozen Futár snapshot named in `config/default_c
 
 The `scenarios` stage calls `run_all_scenarios` and writes the four combined contract tables to `data/processed/`, one file per table with rows for all three scenarios. It also writes the derived comparison view to `data/processed/scenario_comparison.parquet`. The comparison is not one of the seven contract tables, so the stage validates the four contract tables and writes the view without a contract schema. The earlier `trips` stage still builds the `baseline` scenario only; the scenario stage rebuilds demand, routes, scores and corridors for all three station sets from the same configuration.
 
-A stage whose module is not implemented yet does not fail the run. It reports `BLOCKED` with the issue that owns it, and stages that need its output report `BLOCKED` with that issue too. If a valid output file is already on disk, the stage reports `EXISTING` and later stages use the file. The full list of statuses is in `docs/ingestion_notes.md` §10.4.
+A stage whose module is not implemented yet does not fail the run. It reports `BLOCKED` with the issue that owns it, and stages that need its output report `BLOCKED` with that issue too. If a valid output file is already on disk, the stage reports `EXISTING` and later stages use the file. The full list of statuses is in `docs/reference/ingestion_notes.md` §10.4.
 
 ### Environment variables
 
-None. The pipeline reads only the saved snapshot and makes no API requests. `BKK_FUTAR_API_KEY` is needed only to fetch a **new** Futár snapshot (`docs/ingestion_notes.md` §10.3).
+None. The pipeline reads only the saved snapshot and makes no API requests. `BKK_FUTAR_API_KEY` is needed only to fetch a **new** Futár snapshot (`docs/reference/ingestion_notes.md` §10.3).
 
 ### Commands
 

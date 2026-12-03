@@ -59,7 +59,7 @@ Street network segments from OpenStreetMap, one row per directed edge.
 - **Key:** `edge_id`
 - **Extra columns allowed** (`strict=False`), e.g. `u`, `v`, `grade` (slope).
 - **Grade rules:** height differences at or below 2.0 m are inside the DEM's stated error and become
-  `grade = 0`; the result is capped at 0.25. See `docs/dem_source.md` section 8.
+  `grade = 0`; the result is capped at 0.25. See `docs/decisions/dem_source.md` section 8.
 - **Producer:** Network & Lanes (`src/bubi/network/`)
 - **Consumers:** Routing Engine, Corridor Scoring, Station Scoring, Dashboard *(to confirm)*
 - **Open question:** CRS of `geometry` is not fixed in the schema (assumed EPSG:4326). *(to confirm)*

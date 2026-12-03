@@ -11,7 +11,7 @@ import yaml
 
 ROOT = Path(__file__).parents[1]
 FIXTURES = Path(__file__).parent / "fixtures"
-REPORT = ROOT / "docs" / "evaluation_report.md"
+REPORT = ROOT / "docs" / "reports" / "evaluation_report.md"
 
 
 def _load_script(name: str):
@@ -115,5 +115,5 @@ def test_unknown_corridor_edge_raises(config):
 
 
 def test_report_holds_current_script_output(fixture_result):
-    """docs/evaluation_report.md must carry the tables the script prints today."""
+    """docs/reports/evaluation_report.md must carry the tables the script prints today."""
     assert em.format_report(fixture_result) in REPORT.read_text(encoding="utf-8")
