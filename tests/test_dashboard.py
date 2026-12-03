@@ -421,7 +421,10 @@ def test_legend_explains_the_arrows(fixtures_dir: Path):
     hidden, _ = build_map(data, replace(ALL_LAYERS, show_lanes=False))
 
     shown_legend = layers_of(shown, MapLegend)[0].html
-    assert "direction of travel" in shown_legend and LANE_ARROW_COLOR in shown_legend
+    assert "Bike lane in this direction" in shown_legend
+    assert LANE_ARROW_COLOR in shown_legend
+    assert shown_legend.count("Bike lane in this direction") == 1
+    assert "Arrow points" not in shown_legend
     assert "Arrow" not in layers_of(hidden, MapLegend)[0].html
 
 

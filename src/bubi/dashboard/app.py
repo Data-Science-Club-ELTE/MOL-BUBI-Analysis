@@ -480,7 +480,7 @@ def _arrow_swatch(color: str) -> str:
     """A lane bar holding the arrowhead the map draws inside the lane line."""
     return (
         '<svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true">'
-        f'<rect x="0" y="3" width="22" height="{LANE_WEIGHT}" rx="2" fill="{LANE_COLOR}"/>'
+        f'<rect x="0" y="2.5" width="22" height="5" rx="2" fill="{LANE_COLOR}"/>'
         f'<path d="M8 2.5 L15 5 L8 7.5 Z" fill="{color}"/></svg>'
     )
 
@@ -825,8 +825,7 @@ def build_map(
         fmap.add_child(lane_layer)
         # After the lane layer: the arrows read its parsed geometry from the page.
         fmap.add_child(LaneDirectionArrows(lane_layer.get_name()))
-        legend.append((_line_swatch(LANE_COLOR, LANE_WEIGHT), "Bike lane in this direction"))
-        legend.append((_arrow_swatch(LANE_ARROW_COLOR), "Arrow points in the direction of travel"))
+        legend.append((_arrow_swatch(LANE_ARROW_COLOR), "Bike lane in this direction"))
 
     routes_table = data.get("routes")
     routes = for_scenario(routes_table, scenario)

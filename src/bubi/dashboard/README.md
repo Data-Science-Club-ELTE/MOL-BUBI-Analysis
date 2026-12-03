@@ -100,9 +100,9 @@ shows its name and ID. Clicking the map does not rerun the app.
 
 ### Legend
 
-A legend in the bottom-right corner of the map lists only the layers that are switched on,
-explains that each direction of a street is drawn on its own side, and shows the arrowhead that
-marks the direction of travel.
+A legend in the bottom-right corner of the map lists only the layers that are switched on. Its
+"Bike lane in this direction" row shows a lane bar with the white arrowhead, and the note under it
+explains that each direction of a street is drawn on its own side.
 
 ### Proposed stations
 
