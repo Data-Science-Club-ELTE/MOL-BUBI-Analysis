@@ -58,7 +58,7 @@ Evaluated against WorldPop and not adopted; the numbers are in `docs/decisions/p
 - **Attribution:** "Data source: BKK Zrt., CC BY 4.0", with a link to https://creativecommons.org/licenses/by/4.0/. It must be visible on the dashboard.
 - **Access:** Requires registering at https://opendata.bkk.hu and requesting a free API key. The key must **not** be committed to the repo (use an environment variable or a git-ignored config file).
 - **Open questions:**
-  - Key approval: approved automatically when requested on 2026-10-18; confirmed by BKK on 2026-11-04. **Resolved** (details: `docs/ingestion_notes.md` §1)
+  - Key approval: approved automatically when requested on 2026-10-18; confirmed by BKK on 2026-11-04. **Resolved** (details: `docs/reference/ingestion_notes.md` §1)
   - Can raw API responses or snapshots be stored and shared? CC BY 4.0 permits sharing with attribution. Keeping raw snapshots out of git is now a team choice (size, reproducibility), not a licence requirement. **Resolved**
   - Rate limits? None officially published; BKK says one request every 5 seconds or less often is acceptable, and keys used abusively may be disabled. **Resolved**
   - Does the API still include MOL Bubi station data? Yes: the 2026-10-18 snapshot has 925 station records, and BKK says no other public MOL Bubi source exists. **Resolved**

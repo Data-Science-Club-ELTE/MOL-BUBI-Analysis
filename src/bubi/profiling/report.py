@@ -17,7 +17,7 @@ REAL = "real"
 FIXTURE = "fixture"
 SYNTHETIC = "synthetic from real inputs"
 
-APPENDIX_PATH = "docs/methodology_appendix.md"
+APPENDIX_PATH = "docs/reference/methodology_appendix.md"
 # Appendix sections copied verbatim into the report's limitations section.
 APPENDIX_SECTIONS = ("1.1", "3", "4", "5")
 
@@ -238,13 +238,13 @@ def build_technical_report(
         "",
         "## 3. Method",
         "",
-        "Formulas, symbols and parameters are in `docs/methodology_appendix.md` §2 and §6. "
+        "Formulas, symbols and parameters are in `docs/reference/methodology_appendix.md` §2 and §6. "
         "In short:",
         "",
         "- **Coverage:** a population cell is covered when its centre is within a "
         "straight-line distance (EPSG:23700) of a station.",
         "- **Synthetic demand:** gravity model, trips ∝ P_i × P_j × exp(−β·d_ij), scaled to "
-        "k × catchment population (`docs/gravity_model_spec.md`).",
+        "k × catchment population (`docs/specs/gravity_model_spec.md`).",
         "- **Station siting:** candidate cells (≥ 100 residents, > 350 m from every station) "
         "scored by normalised population (× normalised lane connectivity for `lane_aware`), "
         "picked greedily with 400 m spacing.",
@@ -290,7 +290,7 @@ def build_technical_report(
         "",
         "This writes `docs/reports/technical_report.md` and `docs/reports/quality_report_final.md`. It needs "
         "`data/processed/stations.parquet` and `data/processed/population.parquet` "
-        "(see `docs/ingestion_notes.md` §10 and `src/bubi/population/README.md`); missing "
+        "(see `docs/reference/ingestion_notes.md` §10 and `src/bubi/population/README.md`); missing "
         "tables fall back to `tests/fixtures/` and are labelled as fixtures.",
         "",
         "### Rerun checklist (ticked: already done in the files used)",

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compute the metrics of docs/evaluation_metrics.md on the fixture run (issue #75).
+"""Compute the metrics of docs/specs/evaluation_metrics.md on the fixture run (issue #75).
 
 From the repository root, after `make install`:
 
@@ -48,7 +48,7 @@ TABLES = (
 )
 EXPANSION = SCENARIOS[1:]  # the scenarios with proposed stations
 
-# Metrics the specification itself defers (docs/evaluation_metrics.md section 4).
+# Metrics the specification itself defers (docs/specs/evaluation_metrics.md section 4).
 DEFERRED = [
     (
         "M4",
@@ -188,7 +188,7 @@ def reselected_population_only(
 def compute_metrics(
     tables: dict[str, pd.DataFrame], config: dict[str, Any], top_k: int = DEFAULT_TOP_K
 ) -> dict[str, Any]:
-    """Every computable metric of docs/evaluation_metrics.md, per scenario and across them.
+    """Every computable metric of docs/specs/evaluation_metrics.md, per scenario and across them.
 
     Raises:
         ValueError: if a top-k corridor uses an edge that is not in the edges table.

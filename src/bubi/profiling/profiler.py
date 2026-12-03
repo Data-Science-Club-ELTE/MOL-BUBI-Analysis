@@ -158,8 +158,8 @@ MISMATCH = "mismatch"
 NOT_CHECKED = "not checked"
 _REL_TOLERANCE = 1e-9
 
-_STORYBOARD_3 = "docs/demo_storyboard.md step 3"
-_METRIC_4 = "docs/evaluation_metrics.md metric 4"
+_STORYBOARD_3 = "docs/plans/demo_storyboard.md step 3"
+_METRIC_4 = "docs/specs/evaluation_metrics.md metric 4"
 # Fields a displayed recommendation must trace back to its inputs:
 # (recommendation, field, how it is recomputed, document that requires it).
 TRACEABILITY_FIELDS = (
@@ -193,7 +193,7 @@ TRACEABILITY_FIELDS = (
         "station",
         "population",
         "`population.population` of the candidate cell",
-        f"{_STORYBOARD_3}; docs/evaluation_metrics.md metric 1",
+        f"{_STORYBOARD_3}; docs/specs/evaluation_metrics.md metric 1",
     ),
     (
         "station",
@@ -206,7 +206,7 @@ TRACEABILITY_FIELDS = (
         "station",
         "rank",
         "`select_proposed_stations`",
-        "docs/evaluation_metrics.md section 1 (selected means `rank` is not null)",
+        "docs/specs/evaluation_metrics.md section 1 (selected means `rank` is not null)",
     ),
 )
 

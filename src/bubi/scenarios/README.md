@@ -71,7 +71,7 @@ accepts loaded tables and returns a dictionary of DataFrames keyed by those file
 
 Corridor IDs restart in every scenario (`corr_bl_01`, `corr_la_01`), so top-k corridors of different scenarios are matched when they share a directed edge. The edge rows are there because merging can hide an edge: an edge can be in the top `top_k` of all three scenarios while its corridor is not.
 
-The default `top_k = 10` is the proposal in `docs/evaluation_metrics.md` section 5, awaiting project leader confirmation.
+The default `top_k = 10` is the proposal in `docs/specs/evaluation_metrics.md` section 5, awaiting project leader confirmation.
 
 ### Comparability check
 

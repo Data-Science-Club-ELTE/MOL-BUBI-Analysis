@@ -176,7 +176,7 @@ The two sources produce the same ranking of every catchment the pipeline would c
 Consequences for this repository, which publishes derived tables and fixtures:
 
 - The `population` table is a Derivative Database and must be offered under ODbL, with attribution.
-- The same obligation already covers `edges`, which is derived from OpenStreetMap, so the combined database was ODbL-bound before this decision (see `docs/source_inventory.md` §1).
+- The same obligation already covers `edges`, which is derived from OpenStreetMap, so the combined database was ODbL-bound before this decision (see `docs/reference/source_inventory.md` §1).
 - Code in this repository is unaffected; ODbL covers the database, not the software.
 
 Required attribution string for the dashboard, README and any exported table:

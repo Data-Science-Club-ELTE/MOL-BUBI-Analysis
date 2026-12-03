@@ -127,7 +127,7 @@ BASEMAPS = {
     },
 }
 
-# Required by the source licences; see docs/source_inventory.md.
+# Required by the source licences; see docs/reference/source_inventory.md.
 DATA_ATTRIBUTION = (
     "Data source: BKK Zrt., "
     "[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). "

@@ -112,7 +112,7 @@ def test_checklist_ticks_items_whose_table_is_from_the_pipeline():
 
 def test_technical_report_flags_missing_appendix():
     report = build_technical_report({}, [], None, "cmd", "abc")
-    assert "**Missing:** `docs/methodology_appendix.md` was not found" in report
+    assert "**Missing:** `docs/reference/methodology_appendix.md` was not found" in report
 
 
 def test_quality_report_lists_every_table_and_failures():

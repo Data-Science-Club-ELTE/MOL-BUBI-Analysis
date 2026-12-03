@@ -111,7 +111,7 @@ You can develop the tag-parsing and graph-building logic without waiting for any
 
 ## 4. Key Open Decisions (Weeks 1–2)
 - **DEM source**: Decided: Copernicus DEM GLO-30, 2021 release (`docs/decisions/dem_source.md`).
-- **Dedicated lane rule**: Decided, see [`docs/lane_tags.md`](../../../docs/lane_tags.md). It covers
+- **Dedicated lane rule**: Decided, see [`docs/specs/lane_tags.md`](../../../docs/specs/lane_tags.md). It covers
   counted tags, direction defaults, the footway filter, and the `oneway=-1` side swap.
 - **Edge granularity**: Decided: OSMnx splits edges where tags change, and `simplify=False` keeps one
   OSM way per edge, so no mixed-tag majority rule is needed.

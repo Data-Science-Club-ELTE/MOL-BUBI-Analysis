@@ -1,6 +1,6 @@
 """Station candidate scoring and greedy spatial selection.
 
-Definitions live in docs/station_lane_connectivity.md.
+Definitions live in docs/specs/station_lane_connectivity.md.
 """
 
 from __future__ import annotations

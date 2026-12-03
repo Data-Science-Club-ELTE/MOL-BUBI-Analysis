@@ -74,7 +74,7 @@ All tables come from one directory, so stored and recomputed values use the same
 | | lane connectivity | `compute_lane_connectivity` from `edges` and `stations` |
 | | score, rank | `select_proposed_stations` over the stored candidate pool |
 
-The field list follows `docs/demo_storyboard.md` (steps 3 and 4) and `docs/evaluation_metrics.md` (metrics 1 and 4); the report repeats it with these sources.
+The field list follows `docs/plans/demo_storyboard.md` (steps 3 and 4) and `docs/specs/evaluation_metrics.md` (metrics 1 and 4); the report repeats it with these sources.
 
 ### Read the result
 

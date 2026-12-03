@@ -15,7 +15,7 @@ from bubi.contracts.io import load_contract_table
 from bubi.profiling import build_quality_report, profile_dataset
 
 # Futár snapshot 2026-10-18: 925 records, of which 704 are fixed ("virtual") stations.
-# Source: docs/ingestion_notes.md sections 4 and 8.
+# Source: docs/reference/ingestion_notes.md sections 4 and 8.
 FUTAR_STATION_COUNT = 704
 
 
@@ -47,7 +47,7 @@ def main() -> None:
 
     notes.append(
         f"Futár reference count: {args.futar_count} fixed stations "
-        "(snapshot 2026-10-18, docs/ingestion_notes.md §4 and §8)."
+        "(snapshot 2026-10-18, docs/reference/ingestion_notes.md §4 and §8)."
     )
     report = build_quality_report(profiles, title="Data Quality Report: Week 2", notes=notes)
 
