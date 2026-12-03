@@ -25,14 +25,20 @@ Cycle Next is an interactive decision-support tool for MOL Bubi and BKK, Budapes
 
 ---
 
-## The *Problem* behind the project
+## The Problem Behind the Project
 
-Budapest's cycling network grew one street at a time, so where the next bike lane or docking station does the most good is usually decided by anecdote or by counting riders who already have a lane. A bike lane only helps in the direction it runs, and its value depends on slope and on whether it connects to anything. MOL Bubi supplies a fixed set of stations and a record of where trips start and end, which makes those missing connections measurable:
+Planning the next steps for Budapest's cycling network is a task involving many data points, such as population density, topography, existing infrastructure and potential cycling demand. Bringing all these factors together to identify where new infrastructure would be most beneficial makes future planning a tedious task when done manually.
 
-- Which road directions carry the most bicycle demand while offering no dedicated lane?
-- Which unserved areas have both enough residents and a reachable lane connection to justify a new station?
+A new bike-lane decision involves considering the slope of the proposed route, its connection to the existing cycling network and whether people are likely to use it. The latter is the hard part of the equation, as it means taking population density, topography and existing infrastructure into consideration to estimate cycling demand and identify suitable routes. 
 
-Answering that means joining a station snapshot, an OpenStreetMap graph, elevation and a population raster into one validated pipeline, then putting the ranking on a map a transport planner can interrogate.
+In addition, deciding on a new station has to account whether people would actually use it. For this, we have to account for the population density, bike-lane connection and existing infrastructure.
+
+In the end, we aim to answer the following questions:
+
+- Which road directions have the highest estimated bicycle demand but lack dedicated cycling infrastructure?
+- Which underserved areas have enough nearby residents and a suitable connection to the existing cycling network to justify a new bike-share station?
+
+Answering these questions means bringing together station data, an OpenStreetMap graph, elevation data and a population raster into one validated pipeline, then putting the results on a map that transport planners can explore and evaluate.
 
 ---
 
@@ -40,7 +46,7 @@ Answering that means joining a station snapshot, an OpenStreetMap graph, elevati
 
 Some challenges involved in this project include:
 
-- No historical BKK trip list and no GPS traces, so demand and routes are synthetic and labelled as a demonstration
+- No historical BKK trip list and no GPS traces, so demand and routes are synthesized from population density and elevation
 - OpenStreetMap bike-lane tags that mix side keys, `:lanes` lists, contraflow exceptions and separately mapped cycleways
 - A 744,298-edge network, which makes routing, caching and parallel runs the performance bottleneck
 - Slope-aware routing, which needs grades per directed edge and a fix for bridges and tunnels
@@ -50,9 +56,7 @@ Some challenges involved in this project include:
 
 ---
 
-## Expectations
-
-The project is expected to deliver:
+## What it delivers
 
 - A ranked set of bike-lane corridors, judged per direction rather than per street
 - A ranked set of station candidates outside the walking coverage of existing stations
@@ -60,7 +64,7 @@ The project is expected to deliver:
 - An interactive dashboard with GeoJSON and CSV exports, so the ranking can be inspected
 - A reproducible pipeline where every table between stages is validated against a frozen schema
 
-The honest expectation is a transparent method demonstration for faculty and BKK reviewers. Legal and land-use feasibility, traffic and construction cost are out of scope.
+What it delivers is a transparent method demonstration for faculty and BKK reviewers.
 
 ---
 
