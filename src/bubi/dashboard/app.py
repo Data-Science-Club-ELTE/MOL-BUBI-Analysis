@@ -100,6 +100,9 @@ LANE_OFFSET_M = 4.0
 # green lane. All sizes are screen pixels, so the glyph set is rebuilt only on zoom.
 LANE_ARROW_COLOR = "#ffffff"
 LANE_ARROW_SIZE_PX = 8
+# Corridors carry the same arrowhead, as wide as their own stroke.
+CORRIDOR_WEIGHT = 7
+CORRIDOR_ARROW_SIZE_PX = 12
 METRIC_CRS = "EPSG:32634"  # UTM zone 34N, metres, covers Budapest
 SIMPLIFY_M = 1.0
 # About 1 m. Rounding coordinates keeps the city-wide layer small enough to load quickly.
@@ -593,18 +596,19 @@ class LaneStatusLayer(_InlineDataLayer):
         self.style = LANE_STYLE_JS
 
 
-class LaneDirectionArrows(MacroElement):
-    """One arrowhead at the midpoint of every lane edge, pointing along travel.
+class DirectionArrows(MacroElement):
+    """One arrowhead at the midpoint of every drawn edge, pointing along travel.
 
-    Each arrowhead is a filled triangle whose width is the lane's own stroke width, so it
-    sits inside the lane. An edge whose drawn length is shorter than the glyph gets none:
-    at city zoom nearly every edge is sub-pixel, and drawing their arrowheads would paint
-    the whole lane network white. Only the size depends on zoom, so the glyph set is
+    Used twice: once for the bike-lane edges and once for the corridor edges. Each
+    arrowhead is a filled triangle as wide as the stroke of the line it sits in, so it
+    stays inside that line. An edge whose drawn length is shorter than the glyph gets
+    none: at city zoom nearly every edge is sub-pixel, and drawing their arrowheads would
+    paint the line network white. Only the size depends on zoom, so the glyph set is
     rebuilt on zoom only; panning the map rebuilds nothing. The layer uses the map's own
-    renderer and is added right after the street layer, so later layers (corridors,
-    station markers) paint on top of it. It reads the coordinates already parsed on the
-    page from :class:`LaneStatusLayer` (``lane`` is that layer's JavaScript variable
-    name), so the page carries no second copy of the street network.
+    renderer and is added right after the lines it marks, so later layers (station
+    markers, for example) paint on top of it. source is the JavaScript variable name of a
+    Leaflet layer: the first layer of a GeoJSON layer, or with group set, every child
+    line of a FeatureGroup.
     """
 
     _template = Template(
@@ -612,16 +616,22 @@ class LaneDirectionArrows(MacroElement):
         {% macro script(this, kwargs) %}
         (function () {
             var map = {{ this._parent.get_name() }};
-            var lane = {{ this.lane }};
-            var source = lane.getLayers ? lane.getLayers()[0] : null;
+            var source = {{ this.source }};
             if (!source) return;
-            var parts = source.getLatLngs();
-            if (!Array.isArray(parts[0])) parts = [parts];  // one LineString, not a list
+            var parts = [];
+            if ({{ 'true' if this.group else 'false' }}) {
+                source.eachLayer(function (line) { parts.push(line.getLatLngs()); });
+            } else {
+                var first = source.getLayers ? source.getLayers()[0] : null;
+                if (!first) return;
+                parts = first.getLatLngs();
+                if (!Array.isArray(parts[0])) parts = [parts];  // one line, not a list
+            }
             parts = parts.filter(function (part) { return part.length > 1; });
             if (!parts.length) return;
             var size = {{ this.size }}, half = {{ this.width }} / 2, back = size / 2;
-            // The map's own renderer, added right after the street layer, so the lanes'
-            // canvas draws the arrows under the corridors and station markers added later.
+            // The map's own renderer, added right after the lines it marks, so later
+            // layers (station markers, for example) draw on top of the arrows.
             var arrows = L.polygon([], {
                 stroke: false,
                 fill: true,
@@ -630,7 +640,7 @@ class LaneDirectionArrows(MacroElement):
                 interactive: false,
                 smoothFactor: 0
             }).addTo(map);
-            // One arrowhead per lane edge, in the middle of it. Rebuilt only when the zoom
+            // One arrowhead per edge, in the middle of it. Rebuilt only when the zoom
             // changes, because only the screen size of the glyph depends on it.
             var redraw = function () {
                 var deg = 360 / (256 * Math.pow(2, map.getZoom())), out = [];
@@ -643,7 +653,7 @@ class LaneDirectionArrows(MacroElement):
                         );
                     }
                     // The glyph has to fit inside the edge. Shorter edges are sub-pixel at
-                    // this zoom, and drawing their arrowheads would wash out the lane.
+                    // this zoom, and drawing their arrowheads would wash out the line.
                     if (total / (deg * kx) < size) continue;
                     for (j = 1; j < part.length; j++) {
                         var ax = part[j - 1].lng * kx, ay = part[j - 1].lat;
@@ -679,15 +689,24 @@ class LaneDirectionArrows(MacroElement):
         """
     )
 
-    def __init__(self, lane: str, name: str = "Bike-lane direction arrows") -> None:
+    def __init__(
+        self,
+        source: str,
+        *,
+        width: float,
+        size: float,
+        name: str,
+        group: bool = False,
+    ) -> None:
         super().__init__()
-        self._name = "LaneDirectionArrows"
+        self._name = "DirectionArrows"
         self.layer_name = name
-        self.lane = lane
+        self.source = source
+        self.group = group
         self.color = LANE_ARROW_COLOR
-        self.size = LANE_ARROW_SIZE_PX
-        # As wide as the lane's stroke, so the arrowhead sits inside the lane line.
-        self.width = LANE_WEIGHT
+        self.size = size
+        # As wide as the line's stroke, so the arrowhead sits inside the line.
+        self.width = width
 
 
 class RouteVolumeLayer(_InlineDataLayer):
@@ -824,7 +843,14 @@ def build_map(
         lane_layer = LaneStatusLayer(geojson)
         fmap.add_child(lane_layer)
         # After the lane layer: the arrows read its parsed geometry from the page.
-        fmap.add_child(LaneDirectionArrows(lane_layer.get_name()))
+        fmap.add_child(
+            DirectionArrows(
+                lane_layer.get_name(),
+                width=LANE_WEIGHT,
+                size=LANE_ARROW_SIZE_PX,
+                name="Bike-lane direction arrows",
+            )
+        )
         legend.append((_arrow_swatch(LANE_ARROW_COLOR), "Bike lane in this direction"))
 
     routes_table = data.get("routes")
@@ -887,7 +913,7 @@ def build_map(
                         folium.PolyLine(
                             offset_line(list(edges_by_id.loc[edge_id].geometry.coords)),
                             color=color,
-                            weight=7,
+                            weight=CORRIDOR_WEIGHT,
                             opacity=0.9,
                             dash_array=dash_array,
                             tooltip=(
@@ -897,6 +923,15 @@ def build_map(
                             ),
                         ).add_to(layer)
                 layer.add_to(fmap)
+                fmap.add_child(
+                    DirectionArrows(
+                        layer.get_name(),
+                        width=CORRIDOR_WEIGHT,
+                        size=CORRIDOR_ARROW_SIZE_PX,
+                        name="Corridor direction arrows",
+                        group=True,
+                    )
+                )
                 if robustness_style and scenario != "baseline":
                     if robust_shown:
                         legend.append(

@@ -17,6 +17,8 @@ from shapely.geometry import LineString
 from streamlit.testing.v1 import AppTest
 
 from bubi.dashboard.app import (
+    CORRIDOR_ARROW_SIZE_PX,
+    CORRIDOR_WEIGHT,
     LANE_ARROW_COLOR,
     LANE_ARROW_SIZE_PX,
     LANE_COLOR,
@@ -27,7 +29,7 @@ from bubi.dashboard.app import (
     ROUTE_FIELDS,
     ROUTE_LEVELS,
     ROUTE_WEIGHTS,
-    LaneDirectionArrows,
+    DirectionArrows,
     LaneStatusLayer,
     MapLegend,
     RouteVolumeLayer,
@@ -235,6 +237,15 @@ def layers_of(fmap: folium.Map, kind: type) -> list:
     return [child for child in fmap._children.values() if isinstance(child, kind)]
 
 
+def arrows_of(fmap: folium.Map, name: str) -> list:
+    """The direction-arrow layer with this layer name, if it is on the map."""
+    return [
+        child
+        for child in fmap._children.values()
+        if isinstance(child, DirectionArrows) and child.layer_name == name
+    ]
+
+
 def all_children(element) -> list:
     found = []
     for child in element._children.values():
@@ -353,16 +364,16 @@ def test_lane_colours_are_chosen_in_the_browser(fixtures_dir: Path):
     assert "preferCanvas" in html
 
 
-# ---------------------------------------------------------------- lane direction arrows
+# ---------------------------------------------------------------- direction arrows
 
 
 def test_lane_arrows_reference_the_lane_layer(fixtures_dir: Path):
     fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
 
-    arrows = layers_of(fmap, LaneDirectionArrows)
+    arrows = arrows_of(fmap, "Bike-lane direction arrows")
     lane_layers = layers_of(fmap, LaneStatusLayer)
     assert len(arrows) == 1 and len(lane_layers) == 1
-    assert arrows[0].lane == lane_layers[0].get_name()
+    assert arrows[0].source == lane_layers[0].get_name()
     # The lane layer must be added first: the arrows read its geometry on the page.
     children = list(fmap._children.values())
     assert children.index(lane_layers[0]) < children.index(arrows[0])
@@ -371,7 +382,7 @@ def test_lane_arrows_reference_the_lane_layer(fixtures_dir: Path):
 
 def test_lane_arrows_are_drawn_in_screen_space(fixtures_dir: Path):
     fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
-    arrows = layers_of(fmap, LaneDirectionArrows)[0]
+    arrows = arrows_of(fmap, "Bike-lane direction arrows")[0]
 
     assert arrows.size == LANE_ARROW_SIZE_PX
     # As wide as the lane stroke, so the arrowhead stays inside the lane line.
@@ -379,6 +390,7 @@ def test_lane_arrows_are_drawn_in_screen_space(fixtures_dir: Path):
     html = fmap.get_root().render()
     for token in (
         "getLatLngs()",
+        "eachLayer",
         "setLatLngs",
         "L.polygon(",
         "fillColor",
@@ -398,9 +410,10 @@ def test_lane_arrows_are_drawn_in_screen_space(fixtures_dir: Path):
 def test_lane_arrows_follow_the_lane_toggle(fixtures_dir: Path):
     data = load_dashboard_data(fixtures_dir)
     shown, _ = build_map(data, ALL_LAYERS)
-    hidden, _ = build_map(data, replace(ALL_LAYERS, show_lanes=False))
+    hidden, _ = build_map(data, replace(ALL_LAYERS, show_lanes=False, show_corridors=False))
 
-    assert layers_of(shown, LaneDirectionArrows) and not layers_of(hidden, LaneDirectionArrows)
+    assert arrows_of(shown, "Bike-lane direction arrows")
+    assert not arrows_of(hidden, "Bike-lane direction arrows")
     assert "L.polygon(" in shown.get_root().render()
     assert "L.polygon(" not in hidden.get_root().render()
 
@@ -411,8 +424,37 @@ def test_lane_arrows_tolerate_an_empty_lane_layer(fixtures_dir: Path):
 
     fmap, _ = build_map(data, replace(ALL_LAYERS, show_corridors=False))
 
-    assert len(layers_of(fmap, LaneDirectionArrows)) == 1
+    assert len(arrows_of(fmap, "Bike-lane direction arrows")) == 1
     assert "getLayers()[0]" in fmap.get_root().render()
+
+
+def test_corridor_arrows_reference_the_corridor_layer(fixtures_dir: Path):
+    fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
+
+    arrows = arrows_of(fmap, "Corridor direction arrows")
+    assert len(arrows) == 1 and arrows[0].group
+    group = fmap._children[arrows[0].source]
+    assert isinstance(group, folium.FeatureGroup)
+    children = list(fmap._children.values())
+    station_layer = layers_of(fmap, folium.GeoJson)[0]
+    # Drawn over the corridor lines, under the stations added later.
+    assert children.index(group) < children.index(arrows[0]) < children.index(station_layer)
+
+
+def test_corridor_arrows_use_the_corridor_stroke_width(fixtures_dir: Path):
+    fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
+    arrows = arrows_of(fmap, "Corridor direction arrows")[0]
+
+    assert arrows.width == CORRIDOR_WEIGHT
+    assert arrows.size == CORRIDOR_ARROW_SIZE_PX
+
+
+def test_corridor_arrows_are_absent_without_corridors(fixtures_dir: Path):
+    fmap, _ = build_map(
+        load_dashboard_data(fixtures_dir), replace(ALL_LAYERS, show_corridors=False)
+    )
+
+    assert arrows_of(fmap, "Corridor direction arrows") == []
 
 
 def test_legend_explains_the_arrows(fixtures_dir: Path):
