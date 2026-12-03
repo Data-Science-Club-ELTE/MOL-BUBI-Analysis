@@ -95,13 +95,10 @@ NO_LANE_WEIGHT = 2.5
 # Both directions of a street share one geometry; each is drawn this far to the
 # right of its direction of travel so the two sit side by side.
 LANE_OFFSET_M = 4.0
-# Arrowheads are painted inside the lane line, so they only need to contrast with the lane
-# colour: white reads on green. They are placed in screen space, so they keep one size and
-# one spacing at every zoom.
+# One arrowhead per lane edge, at the edge midpoint. Its width is the lane's own stroke
+# width, so it sits inside the lane line; it is white because it is painted inside the
+# green lane. All sizes are screen pixels, so the glyph set is rebuilt only on zoom.
 LANE_ARROW_COLOR = "#ffffff"
-LANE_ARROW_SPACING_PX = 60
-# Arrowhead length along travel. Its width is the lane's own stroke width, so the
-# arrowhead sits inside the lane line instead of sticking out of it.
 LANE_ARROW_SIZE_PX = 8
 METRIC_CRS = "EPSG:32634"  # UTM zone 34N, metres, covers Budapest
 SIMPLIFY_M = 1.0
@@ -597,15 +594,17 @@ class LaneStatusLayer(_InlineDataLayer):
 
 
 class LaneDirectionArrows(MacroElement):
-    """An arrowhead every few screen pixels inside each lane line, pointing along travel.
+    """One arrowhead at the midpoint of every lane edge, pointing along travel.
 
     Each arrowhead is a filled triangle whose width is the lane's own stroke width, so it
-    sits inside the lane instead of sticking out of it. The glyphs are placed in screen
-    space, so they keep one size and one spacing at every zoom; arrowheads baked into the
-    geometry would collapse into the line when zoomed out and spread out when zoomed in.
-    The layer reads the coordinates already parsed on the page from
-    :class:`LaneStatusLayer` (``lane`` is that layer's JavaScript variable name), so the
-    page carries no second copy of the street network. Add it after the lane layer.
+    sits inside the lane. An edge whose drawn length is shorter than the glyph gets none:
+    at city zoom nearly every edge is sub-pixel, and drawing their arrowheads would paint
+    the whole lane network white. Only the size depends on zoom, so the glyph set is
+    rebuilt on zoom only; panning the map rebuilds nothing. The layer uses the map's own
+    renderer and is added right after the street layer, so later layers (corridors,
+    station markers) paint on top of it. It reads the coordinates already parsed on the
+    page from :class:`LaneStatusLayer` (``lane`` is that layer's JavaScript variable
+    name), so the page carries no second copy of the street network.
     """
 
     _template = Template(
@@ -620,13 +619,10 @@ class LaneDirectionArrows(MacroElement):
             if (!Array.isArray(parts[0])) parts = [parts];  // one LineString, not a list
             parts = parts.filter(function (part) { return part.length > 1; });
             if (!parts.length) return;
-            var boxes = parts.map(function (part) { return L.latLngBounds(part); });
-            var spacing = {{ this.spacing }}, size = {{ this.size }};
-            var half = {{ this.width }} / 2, back = size / 2;
-            var toPoint = function (latlng) { return map.latLngToContainerPoint(latlng); };
-            var toLatLng = function (x, y) { return map.containerPointToLatLng(L.point(x, y)); };
+            var size = {{ this.size }}, half = {{ this.width }} / 2, back = size / 2;
+            // The map's own renderer, added right after the street layer, so the lanes'
+            // canvas draws the arrows under the corridors and station markers added later.
             var arrows = L.polygon([], {
-                renderer: L.svg({padding: 0.5}),
                 stroke: false,
                 fill: true,
                 fillColor: {{ this.color|tojson }},
@@ -634,36 +630,49 @@ class LaneDirectionArrows(MacroElement):
                 interactive: false,
                 smoothFactor: 0
             }).addTo(map);
+            // One arrowhead per lane edge, in the middle of it. Rebuilt only when the zoom
+            // changes, because only the screen size of the glyph depends on it.
             var redraw = function () {
-                var view = map.getBounds().pad(0.1), area = map.getSize(), out = [];
-                // Counted across the whole network in view, so short street edges do not
-                // swallow the glyphs: one chevron per spacing pixels of drawn lane.
-                var remaining = spacing / 2;
+                var deg = 360 / (256 * Math.pow(2, map.getZoom())), out = [];
                 for (var i = 0; i < parts.length; i++) {
-                    if (!boxes[i].intersects(view)) continue;
-                    var points = parts[i].map(toPoint);
-                    for (var j = 0; j < points.length - 1; j++) {
-                        var a = points[j], b = points[j + 1], d = a.distanceTo(b);
-                        if (!d) continue;  // repeated point
-                        var ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
-                        for (var at = remaining; at <= d; at += spacing) {
-                            var x = a.x + ux * at, y = a.y + uy * at;
-                            if (x < -20 || y < -20 || x > area.x + 20 || y > area.y + 20) continue;
-                            var nx = -uy * half, ny = ux * half;
-                            out.push([[
-                                toLatLng(x - ux * back + nx, y - uy * back + ny),
-                                toLatLng(x + ux * back, y + uy * back),
-                                toLatLng(x - ux * back - nx, y - uy * back - ny)
-                            ]]);
-                        }
-                        remaining = at - d;  // distance from this segment's end to the next glyph
+                    var part = parts[i], kx = Math.cos(part[0].lat * Math.PI / 180);
+                    var total = 0, walked = 0, mid = null, ux = 0, uy = 0, j;
+                    for (j = 1; j < part.length; j++) {
+                        total += Math.hypot(
+                            (part[j].lng - part[j - 1].lng) * kx, part[j].lat - part[j - 1].lat
+                        );
                     }
+                    // The glyph has to fit inside the edge. Shorter edges are sub-pixel at
+                    // this zoom, and drawing their arrowheads would wash out the lane.
+                    if (total / (deg * kx) < size) continue;
+                    for (j = 1; j < part.length; j++) {
+                        var ax = part[j - 1].lng * kx, ay = part[j - 1].lat;
+                        var bx = part[j].lng * kx, by = part[j].lat;
+                        var d = Math.hypot(bx - ax, by - ay);
+                        if (d && !mid && walked + d >= total / 2) {
+                            var t = (total / 2 - walked) / d;
+                            mid = [ay + (by - ay) * t, part[j - 1].lng + (part[j].lng - part[j - 1].lng) * t];
+                            ux = (bx - ax) / d;
+                            uy = (ay - by) / d;  // screen y grows southwards
+                        }
+                        walked += d;
+                    }
+                    if (!mid) continue;
+                    var length = Math.hypot(ux, uy);
+                    ux /= length;
+                    uy /= length;
+                    var nx = -uy * half, ny = ux * half;
+                    var apexX = ux * back, apexY = uy * back;
+                    var dLng = deg, dLat = deg * kx;
+                    out.push([[
+                        [mid[0] - apexY * dLat, mid[1] + apexX * dLng],
+                        [mid[0] + (apexY - ny) * dLat, mid[1] - (apexX - nx) * dLng],
+                        [mid[0] + (apexY + ny) * dLat, mid[1] - (apexX + nx) * dLng]
+                    ]]);
                 }
                 arrows.setLatLngs(out);
-                var element = arrows.getElement();
-                if (element) element.setAttribute("id", "bubi-lane-arrows");
             };
-            map.on("zoomend moveend resize", redraw);
+            map.on("zoomend", redraw);
             redraw();
         })();
         {% endmacro %}
@@ -676,7 +685,6 @@ class LaneDirectionArrows(MacroElement):
         self.layer_name = name
         self.lane = lane
         self.color = LANE_ARROW_COLOR
-        self.spacing = LANE_ARROW_SPACING_PX
         self.size = LANE_ARROW_SIZE_PX
         # As wide as the lane's stroke, so the arrowhead sits inside the lane line.
         self.width = LANE_WEIGHT

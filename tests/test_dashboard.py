@@ -19,7 +19,6 @@ from streamlit.testing.v1 import AppTest
 from bubi.dashboard.app import (
     LANE_ARROW_COLOR,
     LANE_ARROW_SIZE_PX,
-    LANE_ARROW_SPACING_PX,
     LANE_COLOR,
     LANE_WEIGHT,
     NO_LANE_COLOR,
@@ -374,23 +373,24 @@ def test_lane_arrows_are_drawn_in_screen_space(fixtures_dir: Path):
     fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
     arrows = layers_of(fmap, LaneDirectionArrows)[0]
 
-    assert (arrows.spacing, arrows.size) == (LANE_ARROW_SPACING_PX, LANE_ARROW_SIZE_PX)
+    assert arrows.size == LANE_ARROW_SIZE_PX
     # As wide as the lane stroke, so the arrowhead stays inside the lane line.
     assert arrows.width == LANE_WEIGHT
     html = fmap.get_root().render()
     for token in (
-        "latLngToContainerPoint",
-        "containerPointToLatLng",
         "getLatLngs()",
         "setLatLngs",
         "L.polygon(",
         "fillColor",
+        "total / 2",
+        "deg * kx",
         "zoomend",
-        "moveend",
-        "L.svg(",
-        "bubi-lane-arrows",
     ):
         assert token in html
+    # Screen-space glyphs need a rebuild on zoom only: panning must not redraw them.
+    assert "moveend" not in html
+    # Same renderer as the lanes, so later layers (stations) paint above the arrows.
+    assert "L.svg(" not in html
     # No second copy of the network: the layer never receives coordinates of its own.
     assert not hasattr(arrows, "data")
 
@@ -401,8 +401,8 @@ def test_lane_arrows_follow_the_lane_toggle(fixtures_dir: Path):
     hidden, _ = build_map(data, replace(ALL_LAYERS, show_lanes=False))
 
     assert layers_of(shown, LaneDirectionArrows) and not layers_of(hidden, LaneDirectionArrows)
-    assert "bubi-lane-arrows" in shown.get_root().render()
-    assert "bubi-lane-arrows" not in hidden.get_root().render()
+    assert "L.polygon(" in shown.get_root().render()
+    assert "L.polygon(" not in hidden.get_root().render()
 
 
 def test_lane_arrows_tolerate_an_empty_lane_layer(fixtures_dir: Path):
