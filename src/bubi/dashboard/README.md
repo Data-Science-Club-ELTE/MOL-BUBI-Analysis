@@ -98,6 +98,12 @@ dedicated bike lane.
 Existing stations are also one GeoJSON layer instead of one marker each. Hovering a station still
 shows its name and ID. Clicking the map does not rerun the app.
 
+Station markers shrink as the map is zoomed out, so Budapest's 704 dots do not cover the network
+at city scale. The radius ramps from 2 px at zoom 11 to 6 px at zoom 15 and stays there
+(`STATION_MIN_RADIUS`, `STATION_RADIUS`, `STATION_SMALL_ZOOM`, `STATION_FULL_ZOOM`), the white
+border thins with the dot, and the size is recomputed on zoom only, never on pan. Proposed-station
+markers keep their fixed 8 px radius.
+
 ### Legend
 
 A legend in the bottom-right corner of the map lists only the layers that are switched on. Its

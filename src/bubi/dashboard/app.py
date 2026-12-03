@@ -103,6 +103,12 @@ LANE_ARROW_SIZE_PX = 8
 # Corridors carry the same arrowhead, as wide as their own stroke.
 CORRIDOR_WEIGHT = 7
 CORRIDOR_ARROW_SIZE_PX = 12
+# Existing-station markers shrink when zoomed out: 704 dots of the street-zoom size would
+# cover the city network. The radius ramps between these zooms, clamped at both ends.
+STATION_RADIUS = 6
+STATION_MIN_RADIUS = 2
+STATION_FULL_ZOOM = 15
+STATION_SMALL_ZOOM = 11
 METRIC_CRS = "EPSG:32634"  # UTM zone 34N, metres, covers Budapest
 SIMPLIFY_M = 1.0
 # About 1 m. Rounding coordinates keeps the city-wide layer small enough to load quickly.
@@ -711,6 +717,66 @@ class DirectionArrows(MacroElement):
         self.width = width
 
 
+class StationMarkerCap(MacroElement):
+    """Shrink existing-station markers when zoomed out.
+
+    Leaflet circle markers take their radius in screen pixels, so the street-zoom size
+    covers the whole city when zoomed out. The radius ramps linearly between
+    small_zoom and full_zoom, clamped at min_radius and radius. It is applied on zoom
+    only, so panning changes nothing, and the white border thins with the dot so a small
+    marker still shows its fill. The proposed-station layer is a separate object and is
+    not touched.
+    """
+
+    _template = Template(
+        """
+        {% macro script(this, kwargs) %}
+        (function () {
+            var map = {{ this._parent.get_name() }};
+            var markers = [];
+            {{ this.source }}.eachLayer(function (marker) {
+                if (marker.setRadius) markers.push(marker);
+            });
+            var resize = function () {
+                var zoom = map.getZoom();
+                var radius = Math.max({{ this.min_radius }}, Math.min({{ this.radius }},
+                    {{ this.min_radius }} + (zoom - {{ this.small_zoom }}) * {{ this.step }}));
+                var weight = Math.max(0.5, radius / 4);
+                for (var i = 0; i < markers.length; i++) {
+                    markers[i].setRadius(radius);
+                    markers[i].setStyle({weight: weight});
+                }
+            };
+            map.on("zoomend", resize);
+            resize();
+        })();
+        {% endmacro %}
+        """
+    )
+
+    def __init__(
+        self,
+        source: str,
+        *,
+        radius: float,
+        min_radius: float,
+        small_zoom: int,
+        full_zoom: int,
+        name: str = "Existing station markers",
+    ) -> None:
+        super().__init__()
+        self._name = "StationMarkerCap"
+        self.layer_name = name
+        self.source = source
+        self.radius = radius
+        self.min_radius = min_radius
+        self.small_zoom = small_zoom
+        self.full_zoom = full_zoom
+        self.step = (
+            (radius - min_radius) / (full_zoom - small_zoom) if full_zoom != small_zoom else 0.0
+        )
+
+
 class RouteVolumeLayer(_InlineDataLayer):
     """Route volume per directed edge, from :func:`route_volume_layer`.
 
@@ -960,12 +1026,13 @@ def build_map(
 
     if settings.show_stations and not stations.empty:
         # One GeoJSON layer: a separate Folium marker per station adds about 1 s per rerun
-        # for Budapest's ~700 stations.
-        folium.GeoJson(
+        # for Budapest's ~700 stations. The marker starts at the smallest radius; the cap
+        # layer below raises it to the size the current zoom calls for.
+        station_layer = folium.GeoJson(
             stations_geojson(stations),
             name="Existing stations",
             marker=folium.CircleMarker(
-                radius=6,
+                radius=STATION_MIN_RADIUS,
                 color="#ffffff",
                 weight=1.5,
                 fill=True,
@@ -973,7 +1040,17 @@ def build_map(
                 fill_opacity=0.95,
             ),
             tooltip=folium.GeoJsonTooltip(fields=["name", "station_id"], aliases=["Station", "ID"]),
-        ).add_to(fmap)
+        )
+        station_layer.add_to(fmap)
+        fmap.add_child(
+            StationMarkerCap(
+                station_layer.get_name(),
+                radius=STATION_RADIUS,
+                min_radius=STATION_MIN_RADIUS,
+                small_zoom=STATION_SMALL_ZOOM,
+                full_zoom=STATION_FULL_ZOOM,
+            )
+        )
         legend.append((_dot_swatch(STATION_COLOR), "Existing station"))
 
     candidates_table = data.get("station_candidates")

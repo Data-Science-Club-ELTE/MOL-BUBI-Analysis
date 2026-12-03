@@ -29,11 +29,16 @@ from bubi.dashboard.app import (
     ROUTE_FIELDS,
     ROUTE_LEVELS,
     ROUTE_WEIGHTS,
+    STATION_FULL_ZOOM,
+    STATION_MIN_RADIUS,
+    STATION_RADIUS,
+    STATION_SMALL_ZOOM,
     DirectionArrows,
     LaneStatusLayer,
     MapLegend,
     RouteVolumeLayer,
     Settings,
+    StationMarkerCap,
     build_map,
     compass_headings,
     corridors_export_csv,
@@ -353,6 +358,49 @@ def test_stations_are_one_geojson_layer(fixtures_dir: Path):
     assert len(station_layers) == 1
     assert len(station_layers[0].data["features"]) == len(data.get("stations"))
     assert not any(isinstance(c, folium.CircleMarker) for c in all_children(fmap))
+
+
+def test_station_markers_shrink_with_zoom(fixtures_dir: Path):
+    fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
+
+    caps = layers_of(fmap, StationMarkerCap)
+    station_layer = layers_of(fmap, folium.GeoJson)[0]
+    assert len(caps) == 1
+    assert caps[0].source == station_layer.get_name()
+    assert (caps[0].radius, caps[0].min_radius) == (STATION_RADIUS, STATION_MIN_RADIUS)
+    assert (caps[0].small_zoom, caps[0].full_zoom) == (STATION_SMALL_ZOOM, STATION_FULL_ZOOM)
+    assert caps[0].step > 0
+    # Added after the markers it resizes.
+    children = list(fmap._children.values())
+    assert children.index(station_layer) < children.index(caps[0])
+    html = fmap.get_root().render()
+    for token in ("setRadius", "setStyle", "zoomend"):
+        assert token in html
+
+
+def test_station_marker_cap_follows_the_station_toggle(fixtures_dir: Path):
+    fmap, _ = build_map(load_dashboard_data(fixtures_dir), replace(ALL_LAYERS, show_stations=False))
+
+    assert layers_of(fmap, StationMarkerCap) == []
+    assert "setRadius" not in fmap.get_root().render()
+
+
+def test_proposed_station_markers_keep_their_size(fixtures_dir: Path):
+    fmap, _ = build_map(
+        load_dashboard_data(fixtures_dir), replace(ALL_LAYERS, scenario="lane_aware")
+    )
+
+    proposed = next(
+        child
+        for child in fmap._children.values()
+        if getattr(child, "layer_name", None) == "Proposed stations"
+    )
+    markers = [
+        child for child in proposed._children.values() if isinstance(child, folium.CircleMarker)
+    ]
+    assert markers
+    assert all(marker.options["radius"] == 8 for marker in markers)
+    assert layers_of(fmap, StationMarkerCap)[0].source != proposed.get_name()
 
 
 def test_lane_colours_are_chosen_in_the_browser(fixtures_dir: Path):
