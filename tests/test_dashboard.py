@@ -41,6 +41,7 @@ from bubi.dashboard.app import (
     export_csv,
     lane_status_geojson,
     legend_html,
+    legend_labels,
     map_bounds,
     offset_line,
     population_opacity,
@@ -455,6 +456,65 @@ def test_corridor_arrows_are_absent_without_corridors(fixtures_dir: Path):
     )
 
     assert arrows_of(fmap, "Corridor direction arrows") == []
+
+
+def test_legend_records_its_rows(fixtures_dir: Path):
+    fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
+
+    legend = layers_of(fmap, MapLegend)[0]
+    assert "Bike lane in this direction" in legend.labels
+    assert "Existing station" in legend.labels
+    assert legend_labels(fmap) == set(legend.labels)
+
+
+def test_skip_legend_drops_only_the_named_rows(fixtures_dir: Path):
+    fmap, _ = build_map(
+        load_dashboard_data(fixtures_dir),
+        ALL_LAYERS,
+        skip_legend={"Bike lane in this direction", "Existing station"},
+    )
+
+    labels = layers_of(fmap, MapLegend)[0].labels
+    assert "Bike lane in this direction" not in labels
+    assert "Existing station" not in labels
+    assert "Priority corridor (missing lane)" in labels
+
+
+def _comparison_settings(settings: Settings, scenario: str) -> Settings:
+    """The main settings minus the three layers the small maps leave out."""
+    return replace(
+        settings,
+        scenario=scenario,
+        show_lanes=False,
+        show_routes=False,
+        show_population=False,
+    )
+
+
+def test_comparison_legend_disappears_when_the_main_legend_covers_it(fixtures_dir: Path):
+    data = load_dashboard_data(fixtures_dir)
+    main, _ = build_map(data, replace(ALL_LAYERS, scenario="lane_aware"))
+
+    small, _ = build_map(
+        data, _comparison_settings(ALL_LAYERS, "lane_aware"), skip_legend=legend_labels(main)
+    )
+
+    assert layers_of(small, MapLegend) == []
+
+
+def test_comparison_legend_keeps_rows_the_main_legend_does_not_have(fixtures_dir: Path):
+    data = load_dashboard_data(fixtures_dir)
+    main, _ = build_map(data, replace(ALL_LAYERS, scenario="lane_aware"))
+
+    small, _ = build_map(
+        data,
+        _comparison_settings(ALL_LAYERS, "lane_aware"),
+        summary=build_scenario_summary(data),
+        robustness_style=True,
+        skip_legend=legend_labels(main),
+    )
+
+    assert layers_of(small, MapLegend)[0].labels == ["Robust corridor (top-k in all 3)"]
 
 
 def test_legend_explains_the_arrows(fixtures_dir: Path):

@@ -119,7 +119,8 @@ opacity (`POPULATION_MAX_OPACITY`). Hovering a drawn cell shows its population.
 The three small maps leave out the street layer, the route volume and the population cells. The
 street network and population are identical in every scenario; all three layers are drawn once per
 page instead of four times to keep the page fast. They still show stations, proposed stations and
-corridors.
+corridors. Each small map also leaves out the legend rows the main map already shows, and drops its
+legend entirely when no row is left, so the small maps have more room for the map itself.
 
 ### Load time
 

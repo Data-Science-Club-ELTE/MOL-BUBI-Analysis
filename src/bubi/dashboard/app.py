@@ -549,10 +549,12 @@ class MapLegend(MacroElement):
         """
     )
 
-    def __init__(self, html: str) -> None:
+    def __init__(self, html: str, labels: list[str] | None = None) -> None:
         super().__init__()
         self._name = "MapLegend"
         self.html = html
+        # The rows in order, so a second map can leave out what this legend already says.
+        self.labels = list(labels or [])
 
 
 class _InlineDataLayer(MacroElement):
@@ -781,6 +783,7 @@ def build_map(
     route_layer: RouteLayer | None = None,
     summary: ScenarioSummary | None = None,
     robustness_style: bool = False,
+    skip_legend: set[str] | None = None,
 ) -> tuple[folium.Map, list[str]]:
     """Draw the enabled layers. Returns the map and notes about anything not drawn.
 
@@ -789,7 +792,8 @@ def build_map(
     rebuilding them. ``summary`` supplies the difference layers and robust labels, so
     every scenario draws from the same state object. ``robustness_style`` colours
     corridors by their robust or station-dependent label instead of the gap colour.
-    The map opens zoomed to every station and edge.
+    ``skip_legend`` drops legend rows with those labels, for a small map that reuses the
+    main map's legend. The map opens zoomed to every station and edge.
     """
     notes: list[str] = []
     legend: list[tuple[str, str]] = []
@@ -1015,6 +1019,8 @@ def build_map(
                     f"{skipped} proposed station(s) have an invalid H3 id and are not drawn."
                 )
 
+    if skip_legend:
+        legend = [entry for entry in legend if entry[1] not in skip_legend]
     if legend:
         note = []
         if settings.show_lanes or route_shown:
@@ -1024,8 +1030,14 @@ def build_map(
             )
         if route_shown:
             note.append(f"Route volume, darker and wider = more trips. {route_layer.label}.")
-        fmap.add_child(MapLegend(legend_html(legend, " ".join(note))))
+        fmap.add_child(MapLegend(legend_html(legend, " ".join(note)), [row[1] for row in legend]))
     return fmap, notes
+
+
+def legend_labels(fmap: folium.Map) -> set[str]:
+    """Labels already written to this map's legend, or nothing when it has none."""
+    legends = [child for child in fmap._children.values() if isinstance(child, MapLegend)]
+    return set(legends[0].labels) if legends else set()
 
 
 # ---------------------------------------------------------------- page sections
@@ -1129,7 +1141,10 @@ def render_metrics(data: DashboardData, scenario: str, summary: ScenarioSummary)
 
 
 def render_scenario_comparison(
-    data: DashboardData, settings: Settings, summary: ScenarioSummary
+    data: DashboardData,
+    settings: Settings,
+    summary: ScenarioSummary,
+    skip_legend: set[str] | None = None,
 ) -> None:
     st.subheader("Scenario comparison")
     st.caption(
@@ -1138,7 +1153,7 @@ def render_scenario_comparison(
         "same in every scenario; drawing any of the three four times would slow the page "
         "down, so they appear on the main map only. Every number below comes from one "
         "comparison state object, so switching scenario cannot leave a layer from the "
-        "previous one on screen."
+        "previous one on screen. Legend rows the main map already shows are left out."
     )
     diff_on = settings.show_diff and settings.scenario != "baseline"
     timings = []
@@ -1156,6 +1171,7 @@ def render_scenario_comparison(
                 ),
                 summary=summary,
                 robustness_style=diff_on,
+                skip_legend=skip_legend,
             )
             elapsed = time.perf_counter() - started
             timings.append(f"`{scenario}`: {elapsed:.2f} s")
@@ -1655,7 +1671,7 @@ def main() -> None:
     for note in fixture_notes(data) + notes:
         st.caption(f"⚠️ {note}")
 
-    render_scenario_comparison(data, settings, summary)
+    render_scenario_comparison(data, settings, summary, legend_labels(fmap))
     render_tables(data, settings.scenario, payloads, summary, exports_dir)
 
 
