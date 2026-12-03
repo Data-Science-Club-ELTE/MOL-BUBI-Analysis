@@ -93,13 +93,21 @@ dedicated bike lane.
 | Size | Geometries are simplified to 1 m and coordinates rounded to 5 decimals (about 1 m). |
 | Drawing | The map uses Leaflet's canvas renderer (`prefer_canvas=True`). The street layer ignores the mouse; checking every line on each mouse move makes the map lag. |
 | Caching | The layer is built once per data version (`st.cache_resource`) and reused on every rerun. |
+| Direction arrows | `DirectionArrows` puts one white arrowhead in the middle of every lane edge and every corridor edge, pointing along travel. Corridor arrowheads are as wide as the corridor stroke (7 px), lane ones as wide as the lane stroke (4 px). The arrowhead is as wide as the lane's stroke, so it sits inside the line; an edge shorter than the glyph on screen gets none, which keeps the city view from turning white. It is drawn on the map's own canvas right after the street layer, so corridors and station markers paint on top of it. The glyph set is rebuilt on zoom only, never on pan, and the layer reads the coordinates already on the page, so the payload does not grow with the network (the script adds 3 KB). |
 
 Existing stations are also one GeoJSON layer instead of one marker each. Hovering a station still
 shows its name and ID. Clicking the map does not rerun the app.
 
+Station markers shrink as the map is zoomed out, so Budapest's 704 dots do not cover the network
+at city scale. The radius ramps from 2 px at zoom 11 to 6 px at zoom 15 and stays there
+(`STATION_MIN_RADIUS`, `STATION_RADIUS`, `STATION_SMALL_ZOOM`, `STATION_FULL_ZOOM`), the white
+border thins with the dot, and the size is recomputed on zoom only, never on pan. Proposed-station
+markers keep their fixed 8 px radius.
+
 ### Legend
 
-A legend in the bottom-right corner of the map lists only the layers that are switched on, and
+A legend in the bottom-right corner of the map lists only the layers that are switched on. Its
+"Bike lane in this direction" row shows a lane bar with the white arrowhead, and the note under it
 explains that each direction of a street is drawn on its own side.
 
 ### Proposed stations
@@ -117,7 +125,8 @@ opacity (`POPULATION_MAX_OPACITY`). Hovering a drawn cell shows its population.
 The three small maps leave out the street layer, the route volume and the population cells. The
 street network and population are identical in every scenario; all three layers are drawn once per
 page instead of four times to keep the page fast. They still show stations, proposed stations and
-corridors.
+corridors. Each small map also leaves out the legend rows the main map already shows, and drops its
+legend entirely when no row is left, so the small maps have more room for the map itself.
 
 ### Load time
 
@@ -154,6 +163,9 @@ page for only 20,000 edges.
 - Corridors and population cells are still drawn one object each. That is fine for the top
   corridors, but the population layer may need the same treatment at city scale. Routes are
   handled in week 3 (section 6).
+- Direction arrows live in screen space, so they follow the browser view rather than the data: they
+  are not part of the GeoJSON exports, and during a zoom gesture the glyphs scale with the old view
+  until the zoom ends and they are redrawn.
 - Lane status mirrors the OSM tags. Missing or stale tags can hide a lane or claim one that is not
   there, so check every suggested new lane against recent satellite imagery and a site visit before
   it enters a plan.

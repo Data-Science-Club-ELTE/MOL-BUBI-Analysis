@@ -4,7 +4,7 @@ The layout follows ``WIREFRAME.md``. It reads the contract tables through
 :mod:`bubi.dashboard.data` (pipeline outputs or sample fixtures, never an external
 API) and shows a clear message instead of crashing when data is missing or invalid.
 Week 2 draws the whole Budapest street network as one GeoJSON layer coloured by
-per-direction lane status, with a legend.
+per-direction lane status, with direction arrows drawn in the browser and a legend.
 
 Run with ``make dashboard``.
 """
@@ -95,6 +95,20 @@ NO_LANE_WEIGHT = 2.5
 # Both directions of a street share one geometry; each is drawn this far to the
 # right of its direction of travel so the two sit side by side.
 LANE_OFFSET_M = 4.0
+# One arrowhead per lane edge, at the edge midpoint. Its width is the lane's own stroke
+# width, so it sits inside the lane line; it is white because it is painted inside the
+# green lane. All sizes are screen pixels, so the glyph set is rebuilt only on zoom.
+LANE_ARROW_COLOR = "#ffffff"
+LANE_ARROW_SIZE_PX = 8
+# Corridors carry the same arrowhead, as wide as their own stroke.
+CORRIDOR_WEIGHT = 7
+CORRIDOR_ARROW_SIZE_PX = 12
+# Existing-station markers shrink when zoomed out: 704 dots of the street-zoom size would
+# cover the city network. The radius ramps between these zooms, clamped at both ends.
+STATION_RADIUS = 6
+STATION_MIN_RADIUS = 2
+STATION_FULL_ZOOM = 15
+STATION_SMALL_ZOOM = 11
 METRIC_CRS = "EPSG:32634"  # UTM zone 34N, metres, covers Budapest
 SIMPLIFY_M = 1.0
 # About 1 m. Rounding coordinates keeps the city-wide layer small enough to load quickly.
@@ -471,6 +485,15 @@ def _line_swatch(color: str, weight: float) -> str:
     )
 
 
+def _arrow_swatch(color: str) -> str:
+    """A lane bar holding the arrowhead the map draws inside the lane line."""
+    return (
+        '<svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true">'
+        f'<rect x="0" y="2.5" width="22" height="5" rx="2" fill="{LANE_COLOR}"/>'
+        f'<path d="M8 2.5 L15 5 L8 7.5 Z" fill="{color}"/></svg>'
+    )
+
+
 def _gradient_swatch(colors: tuple[str, ...] | list[str]) -> str:
     """A bar standing for a continuous scale, from its left end to its right end."""
     return (
@@ -532,10 +555,12 @@ class MapLegend(MacroElement):
         """
     )
 
-    def __init__(self, html: str) -> None:
+    def __init__(self, html: str, labels: list[str] | None = None) -> None:
         super().__init__()
         self._name = "MapLegend"
         self.html = html
+        # The rows in order, so a second map can leave out what this legend already says.
+        self.labels = list(labels or [])
 
 
 class _InlineDataLayer(MacroElement):
@@ -577,6 +602,179 @@ class LaneStatusLayer(_InlineDataLayer):
         self.layer_name = name
         self.geojson = geojson
         self.style = LANE_STYLE_JS
+
+
+class DirectionArrows(MacroElement):
+    """One arrowhead at the midpoint of every drawn edge, pointing along travel.
+
+    Used twice: once for the bike-lane edges and once for the corridor edges. Each
+    arrowhead is a filled triangle as wide as the stroke of the line it sits in, so it
+    stays inside that line. An edge whose drawn length is shorter than the glyph gets
+    none: at city zoom nearly every edge is sub-pixel, and drawing their arrowheads would
+    paint the line network white. Only the size depends on zoom, so the glyph set is
+    rebuilt on zoom only; panning the map rebuilds nothing. The layer uses the map's own
+    renderer and is added right after the lines it marks, so later layers (station
+    markers, for example) paint on top of it. source is the JavaScript variable name of a
+    Leaflet layer: the first layer of a GeoJSON layer, or with group set, every child
+    line of a FeatureGroup.
+    """
+
+    _template = Template(
+        """
+        {% macro script(this, kwargs) %}
+        (function () {
+            var map = {{ this._parent.get_name() }};
+            var source = {{ this.source }};
+            if (!source) return;
+            var parts = [];
+            if ({{ 'true' if this.group else 'false' }}) {
+                source.eachLayer(function (line) { parts.push(line.getLatLngs()); });
+            } else {
+                var first = source.getLayers ? source.getLayers()[0] : null;
+                if (!first) return;
+                parts = first.getLatLngs();
+                if (!Array.isArray(parts[0])) parts = [parts];  // one line, not a list
+            }
+            parts = parts.filter(function (part) { return part.length > 1; });
+            if (!parts.length) return;
+            var size = {{ this.size }}, half = {{ this.width }} / 2, back = size / 2;
+            // The map's own renderer, added right after the lines it marks, so later
+            // layers (station markers, for example) draw on top of the arrows.
+            var arrows = L.polygon([], {
+                stroke: false,
+                fill: true,
+                fillColor: {{ this.color|tojson }},
+                fillOpacity: 0.9,
+                interactive: false,
+                smoothFactor: 0
+            }).addTo(map);
+            // One arrowhead per edge, in the middle of it. Rebuilt only when the zoom
+            // changes, because only the screen size of the glyph depends on it.
+            var redraw = function () {
+                var deg = 360 / (256 * Math.pow(2, map.getZoom())), out = [];
+                for (var i = 0; i < parts.length; i++) {
+                    var part = parts[i], kx = Math.cos(part[0].lat * Math.PI / 180);
+                    var total = 0, walked = 0, mid = null, ux = 0, uy = 0, j;
+                    for (j = 1; j < part.length; j++) {
+                        total += Math.hypot(
+                            (part[j].lng - part[j - 1].lng) * kx, part[j].lat - part[j - 1].lat
+                        );
+                    }
+                    // The glyph has to fit inside the edge. Shorter edges are sub-pixel at
+                    // this zoom, and drawing their arrowheads would wash out the line.
+                    if (total / (deg * kx) < size) continue;
+                    for (j = 1; j < part.length; j++) {
+                        var ax = part[j - 1].lng * kx, ay = part[j - 1].lat;
+                        var bx = part[j].lng * kx, by = part[j].lat;
+                        var d = Math.hypot(bx - ax, by - ay);
+                        if (d && !mid && walked + d >= total / 2) {
+                            var t = (total / 2 - walked) / d;
+                            mid = [ay + (by - ay) * t, part[j - 1].lng + (part[j].lng - part[j - 1].lng) * t];
+                            ux = (bx - ax) / d;
+                            uy = (ay - by) / d;  // screen y grows southwards
+                        }
+                        walked += d;
+                    }
+                    if (!mid) continue;
+                    var length = Math.hypot(ux, uy);
+                    ux /= length;
+                    uy /= length;
+                    var nx = -uy * half, ny = ux * half;
+                    var apexX = ux * back, apexY = uy * back;
+                    var dLng = deg, dLat = deg * kx;
+                    out.push([[
+                        [mid[0] - apexY * dLat, mid[1] + apexX * dLng],
+                        [mid[0] + (apexY - ny) * dLat, mid[1] - (apexX - nx) * dLng],
+                        [mid[0] + (apexY + ny) * dLat, mid[1] - (apexX + nx) * dLng]
+                    ]]);
+                }
+                arrows.setLatLngs(out);
+            };
+            map.on("zoomend", redraw);
+            redraw();
+        })();
+        {% endmacro %}
+        """
+    )
+
+    def __init__(
+        self,
+        source: str,
+        *,
+        width: float,
+        size: float,
+        name: str,
+        group: bool = False,
+    ) -> None:
+        super().__init__()
+        self._name = "DirectionArrows"
+        self.layer_name = name
+        self.source = source
+        self.group = group
+        self.color = LANE_ARROW_COLOR
+        self.size = size
+        # As wide as the line's stroke, so the arrowhead sits inside the line.
+        self.width = width
+
+
+class StationMarkerCap(MacroElement):
+    """Shrink existing-station markers when zoomed out.
+
+    Leaflet circle markers take their radius in screen pixels, so the street-zoom size
+    covers the whole city when zoomed out. The radius ramps linearly between
+    small_zoom and full_zoom, clamped at min_radius and radius. It is applied on zoom
+    only, so panning changes nothing, and the white border thins with the dot so a small
+    marker still shows its fill. The proposed-station layer is a separate object and is
+    not touched.
+    """
+
+    _template = Template(
+        """
+        {% macro script(this, kwargs) %}
+        (function () {
+            var map = {{ this._parent.get_name() }};
+            var markers = [];
+            {{ this.source }}.eachLayer(function (marker) {
+                if (marker.setRadius) markers.push(marker);
+            });
+            var resize = function () {
+                var zoom = map.getZoom();
+                var radius = Math.max({{ this.min_radius }}, Math.min({{ this.radius }},
+                    {{ this.min_radius }} + (zoom - {{ this.small_zoom }}) * {{ this.step }}));
+                var weight = Math.max(0.5, radius / 4);
+                for (var i = 0; i < markers.length; i++) {
+                    markers[i].setRadius(radius);
+                    markers[i].setStyle({weight: weight});
+                }
+            };
+            map.on("zoomend", resize);
+            resize();
+        })();
+        {% endmacro %}
+        """
+    )
+
+    def __init__(
+        self,
+        source: str,
+        *,
+        radius: float,
+        min_radius: float,
+        small_zoom: int,
+        full_zoom: int,
+        name: str = "Existing station markers",
+    ) -> None:
+        super().__init__()
+        self._name = "StationMarkerCap"
+        self.layer_name = name
+        self.source = source
+        self.radius = radius
+        self.min_radius = min_radius
+        self.small_zoom = small_zoom
+        self.full_zoom = full_zoom
+        self.step = (
+            (radius - min_radius) / (full_zoom - small_zoom) if full_zoom != small_zoom else 0.0
+        )
 
 
 class RouteVolumeLayer(_InlineDataLayer):
@@ -651,6 +849,7 @@ def build_map(
     route_layer: RouteLayer | None = None,
     summary: ScenarioSummary | None = None,
     robustness_style: bool = False,
+    skip_legend: set[str] | None = None,
 ) -> tuple[folium.Map, list[str]]:
     """Draw the enabled layers. Returns the map and notes about anything not drawn.
 
@@ -659,7 +858,8 @@ def build_map(
     rebuilding them. ``summary`` supplies the difference layers and robust labels, so
     every scenario draws from the same state object. ``robustness_style`` colours
     corridors by their robust or station-dependent label instead of the gap colour.
-    The map opens zoomed to every station and edge.
+    ``skip_legend`` drops legend rows with those labels, for a small map that reuses the
+    main map's legend. The map opens zoomed to every station and edge.
     """
     notes: list[str] = []
     legend: list[tuple[str, str]] = []
@@ -710,8 +910,18 @@ def build_map(
 
     if settings.show_lanes and not edges.empty:
         geojson = lane_geojson if lane_geojson is not None else lane_status_geojson(edges)
-        fmap.add_child(LaneStatusLayer(geojson))
-        legend.append((_line_swatch(LANE_COLOR, LANE_WEIGHT), "Bike lane in this direction"))
+        lane_layer = LaneStatusLayer(geojson)
+        fmap.add_child(lane_layer)
+        # After the lane layer: the arrows read its parsed geometry from the page.
+        fmap.add_child(
+            DirectionArrows(
+                lane_layer.get_name(),
+                width=LANE_WEIGHT,
+                size=LANE_ARROW_SIZE_PX,
+                name="Bike-lane direction arrows",
+            )
+        )
+        legend.append((_arrow_swatch(LANE_ARROW_COLOR), "Bike lane in this direction"))
 
     routes_table = data.get("routes")
     routes = for_scenario(routes_table, scenario)
@@ -773,7 +983,7 @@ def build_map(
                         folium.PolyLine(
                             offset_line(list(edges_by_id.loc[edge_id].geometry.coords)),
                             color=color,
-                            weight=7,
+                            weight=CORRIDOR_WEIGHT,
                             opacity=0.9,
                             dash_array=dash_array,
                             tooltip=(
@@ -783,6 +993,15 @@ def build_map(
                             ),
                         ).add_to(layer)
                 layer.add_to(fmap)
+                fmap.add_child(
+                    DirectionArrows(
+                        layer.get_name(),
+                        width=CORRIDOR_WEIGHT,
+                        size=CORRIDOR_ARROW_SIZE_PX,
+                        name="Corridor direction arrows",
+                        group=True,
+                    )
+                )
                 if robustness_style and scenario != "baseline":
                     if robust_shown:
                         legend.append(
@@ -807,12 +1026,13 @@ def build_map(
 
     if settings.show_stations and not stations.empty:
         # One GeoJSON layer: a separate Folium marker per station adds about 1 s per rerun
-        # for Budapest's ~700 stations.
-        folium.GeoJson(
+        # for Budapest's ~700 stations. The marker starts at the smallest radius; the cap
+        # layer below raises it to the size the current zoom calls for.
+        station_layer = folium.GeoJson(
             stations_geojson(stations),
             name="Existing stations",
             marker=folium.CircleMarker(
-                radius=6,
+                radius=STATION_MIN_RADIUS,
                 color="#ffffff",
                 weight=1.5,
                 fill=True,
@@ -820,7 +1040,17 @@ def build_map(
                 fill_opacity=0.95,
             ),
             tooltip=folium.GeoJsonTooltip(fields=["name", "station_id"], aliases=["Station", "ID"]),
-        ).add_to(fmap)
+        )
+        station_layer.add_to(fmap)
+        fmap.add_child(
+            StationMarkerCap(
+                station_layer.get_name(),
+                radius=STATION_RADIUS,
+                min_radius=STATION_MIN_RADIUS,
+                small_zoom=STATION_SMALL_ZOOM,
+                full_zoom=STATION_FULL_ZOOM,
+            )
+        )
         legend.append((_dot_swatch(STATION_COLOR), "Existing station"))
 
     candidates_table = data.get("station_candidates")
@@ -866,17 +1096,25 @@ def build_map(
                     f"{skipped} proposed station(s) have an invalid H3 id and are not drawn."
                 )
 
+    if skip_legend:
+        legend = [entry for entry in legend if entry[1] not in skip_legend]
     if legend:
         note = []
         if settings.show_lanes or route_shown:
             note.append(
                 "Each direction of a street is drawn on the right-hand side of travel, so a "
-                "two-way street shows two lines."
+                "two-way street shows two lines. Arrows point in the direction of travel."
             )
         if route_shown:
             note.append(f"Route volume, darker and wider = more trips. {route_layer.label}.")
-        fmap.add_child(MapLegend(legend_html(legend, " ".join(note))))
+        fmap.add_child(MapLegend(legend_html(legend, " ".join(note)), [row[1] for row in legend]))
     return fmap, notes
+
+
+def legend_labels(fmap: folium.Map) -> set[str]:
+    """Labels already written to this map's legend, or nothing when it has none."""
+    legends = [child for child in fmap._children.values() if isinstance(child, MapLegend)]
+    return set(legends[0].labels) if legends else set()
 
 
 # ---------------------------------------------------------------- page sections
@@ -980,7 +1218,10 @@ def render_metrics(data: DashboardData, scenario: str, summary: ScenarioSummary)
 
 
 def render_scenario_comparison(
-    data: DashboardData, settings: Settings, summary: ScenarioSummary
+    data: DashboardData,
+    settings: Settings,
+    summary: ScenarioSummary,
+    skip_legend: set[str] | None = None,
 ) -> None:
     st.subheader("Scenario comparison")
     st.caption(
@@ -989,7 +1230,7 @@ def render_scenario_comparison(
         "same in every scenario; drawing any of the three four times would slow the page "
         "down, so they appear on the main map only. Every number below comes from one "
         "comparison state object, so switching scenario cannot leave a layer from the "
-        "previous one on screen."
+        "previous one on screen. Legend rows the main map already shows are left out."
     )
     diff_on = settings.show_diff and settings.scenario != "baseline"
     timings = []
@@ -1007,6 +1248,7 @@ def render_scenario_comparison(
                 ),
                 summary=summary,
                 robustness_style=diff_on,
+                skip_legend=skip_legend,
             )
             elapsed = time.perf_counter() - started
             timings.append(f"`{scenario}`: {elapsed:.2f} s")
@@ -1506,7 +1748,7 @@ def main() -> None:
     for note in fixture_notes(data) + notes:
         st.caption(f"⚠️ {note}")
 
-    render_scenario_comparison(data, settings, summary)
+    render_scenario_comparison(data, settings, summary, legend_labels(fmap))
     render_tables(data, settings.scenario, payloads, summary, exports_dir)
 
 

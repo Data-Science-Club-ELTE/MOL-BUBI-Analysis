@@ -17,17 +17,28 @@ from shapely.geometry import LineString
 from streamlit.testing.v1 import AppTest
 
 from bubi.dashboard.app import (
+    CORRIDOR_ARROW_SIZE_PX,
+    CORRIDOR_WEIGHT,
+    LANE_ARROW_COLOR,
+    LANE_ARROW_SIZE_PX,
     LANE_COLOR,
+    LANE_WEIGHT,
     NO_LANE_COLOR,
     POPULATION_MAX_OPACITY,
     ROUTE_COLORS,
     ROUTE_FIELDS,
     ROUTE_LEVELS,
     ROUTE_WEIGHTS,
+    STATION_FULL_ZOOM,
+    STATION_MIN_RADIUS,
+    STATION_RADIUS,
+    STATION_SMALL_ZOOM,
+    DirectionArrows,
     LaneStatusLayer,
     MapLegend,
     RouteVolumeLayer,
     Settings,
+    StationMarkerCap,
     build_map,
     compass_headings,
     corridors_export_csv,
@@ -35,6 +46,7 @@ from bubi.dashboard.app import (
     export_csv,
     lane_status_geojson,
     legend_html,
+    legend_labels,
     map_bounds,
     offset_line,
     population_opacity,
@@ -231,6 +243,15 @@ def layers_of(fmap: folium.Map, kind: type) -> list:
     return [child for child in fmap._children.values() if isinstance(child, kind)]
 
 
+def arrows_of(fmap: folium.Map, name: str) -> list:
+    """The direction-arrow layer with this layer name, if it is on the map."""
+    return [
+        child
+        for child in fmap._children.values()
+        if isinstance(child, DirectionArrows) and child.layer_name == name
+    ]
+
+
 def all_children(element) -> list:
     found = []
     for child in element._children.values():
@@ -339,6 +360,49 @@ def test_stations_are_one_geojson_layer(fixtures_dir: Path):
     assert not any(isinstance(c, folium.CircleMarker) for c in all_children(fmap))
 
 
+def test_station_markers_shrink_with_zoom(fixtures_dir: Path):
+    fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
+
+    caps = layers_of(fmap, StationMarkerCap)
+    station_layer = layers_of(fmap, folium.GeoJson)[0]
+    assert len(caps) == 1
+    assert caps[0].source == station_layer.get_name()
+    assert (caps[0].radius, caps[0].min_radius) == (STATION_RADIUS, STATION_MIN_RADIUS)
+    assert (caps[0].small_zoom, caps[0].full_zoom) == (STATION_SMALL_ZOOM, STATION_FULL_ZOOM)
+    assert caps[0].step > 0
+    # Added after the markers it resizes.
+    children = list(fmap._children.values())
+    assert children.index(station_layer) < children.index(caps[0])
+    html = fmap.get_root().render()
+    for token in ("setRadius", "setStyle", "zoomend"):
+        assert token in html
+
+
+def test_station_marker_cap_follows_the_station_toggle(fixtures_dir: Path):
+    fmap, _ = build_map(load_dashboard_data(fixtures_dir), replace(ALL_LAYERS, show_stations=False))
+
+    assert layers_of(fmap, StationMarkerCap) == []
+    assert "setRadius" not in fmap.get_root().render()
+
+
+def test_proposed_station_markers_keep_their_size(fixtures_dir: Path):
+    fmap, _ = build_map(
+        load_dashboard_data(fixtures_dir), replace(ALL_LAYERS, scenario="lane_aware")
+    )
+
+    proposed = next(
+        child
+        for child in fmap._children.values()
+        if getattr(child, "layer_name", None) == "Proposed stations"
+    )
+    markers = [
+        child for child in proposed._children.values() if isinstance(child, folium.CircleMarker)
+    ]
+    assert markers
+    assert all(marker.options["radius"] == 8 for marker in markers)
+    assert layers_of(fmap, StationMarkerCap)[0].source != proposed.get_name()
+
+
 def test_lane_colours_are_chosen_in_the_browser(fixtures_dir: Path):
     fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
     html = fmap.get_root().render()
@@ -347,6 +411,171 @@ def test_lane_colours_are_chosen_in_the_browser(fixtures_dir: Path):
     assert "_styler" not in html
     assert LANE_COLOR in html and NO_LANE_COLOR in html
     assert "preferCanvas" in html
+
+
+# ---------------------------------------------------------------- direction arrows
+
+
+def test_lane_arrows_reference_the_lane_layer(fixtures_dir: Path):
+    fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
+
+    arrows = arrows_of(fmap, "Bike-lane direction arrows")
+    lane_layers = layers_of(fmap, LaneStatusLayer)
+    assert len(arrows) == 1 and len(lane_layers) == 1
+    assert arrows[0].source == lane_layers[0].get_name()
+    # The lane layer must be added first: the arrows read its geometry on the page.
+    children = list(fmap._children.values())
+    assert children.index(lane_layers[0]) < children.index(arrows[0])
+    assert lane_layers[0].get_name() in fmap.get_root().render()
+
+
+def test_lane_arrows_are_drawn_in_screen_space(fixtures_dir: Path):
+    fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
+    arrows = arrows_of(fmap, "Bike-lane direction arrows")[0]
+
+    assert arrows.size == LANE_ARROW_SIZE_PX
+    # As wide as the lane stroke, so the arrowhead stays inside the lane line.
+    assert arrows.width == LANE_WEIGHT
+    html = fmap.get_root().render()
+    for token in (
+        "getLatLngs()",
+        "eachLayer",
+        "setLatLngs",
+        "L.polygon(",
+        "fillColor",
+        "total / 2",
+        "deg * kx",
+        "zoomend",
+    ):
+        assert token in html
+    # Screen-space glyphs need a rebuild on zoom only: panning must not redraw them.
+    assert "moveend" not in html
+    # Same renderer as the lanes, so later layers (stations) paint above the arrows.
+    assert "L.svg(" not in html
+    # No second copy of the network: the layer never receives coordinates of its own.
+    assert not hasattr(arrows, "data")
+
+
+def test_lane_arrows_follow_the_lane_toggle(fixtures_dir: Path):
+    data = load_dashboard_data(fixtures_dir)
+    shown, _ = build_map(data, ALL_LAYERS)
+    hidden, _ = build_map(data, replace(ALL_LAYERS, show_lanes=False, show_corridors=False))
+
+    assert arrows_of(shown, "Bike-lane direction arrows")
+    assert not arrows_of(hidden, "Bike-lane direction arrows")
+    assert "L.polygon(" in shown.get_root().render()
+    assert "L.polygon(" not in hidden.get_root().render()
+
+
+def test_lane_arrows_tolerate_an_empty_lane_layer(fixtures_dir: Path):
+    data = load_dashboard_data(fixtures_dir)
+    data.tables["edges"] = two_way_street(lane_forward=False, lane_back=False)
+
+    fmap, _ = build_map(data, replace(ALL_LAYERS, show_corridors=False))
+
+    assert len(arrows_of(fmap, "Bike-lane direction arrows")) == 1
+    assert "getLayers()[0]" in fmap.get_root().render()
+
+
+def test_corridor_arrows_reference_the_corridor_layer(fixtures_dir: Path):
+    fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
+
+    arrows = arrows_of(fmap, "Corridor direction arrows")
+    assert len(arrows) == 1 and arrows[0].group
+    group = fmap._children[arrows[0].source]
+    assert isinstance(group, folium.FeatureGroup)
+    children = list(fmap._children.values())
+    station_layer = layers_of(fmap, folium.GeoJson)[0]
+    # Drawn over the corridor lines, under the stations added later.
+    assert children.index(group) < children.index(arrows[0]) < children.index(station_layer)
+
+
+def test_corridor_arrows_use_the_corridor_stroke_width(fixtures_dir: Path):
+    fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
+    arrows = arrows_of(fmap, "Corridor direction arrows")[0]
+
+    assert arrows.width == CORRIDOR_WEIGHT
+    assert arrows.size == CORRIDOR_ARROW_SIZE_PX
+
+
+def test_corridor_arrows_are_absent_without_corridors(fixtures_dir: Path):
+    fmap, _ = build_map(
+        load_dashboard_data(fixtures_dir), replace(ALL_LAYERS, show_corridors=False)
+    )
+
+    assert arrows_of(fmap, "Corridor direction arrows") == []
+
+
+def test_legend_records_its_rows(fixtures_dir: Path):
+    fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
+
+    legend = layers_of(fmap, MapLegend)[0]
+    assert "Bike lane in this direction" in legend.labels
+    assert "Existing station" in legend.labels
+    assert legend_labels(fmap) == set(legend.labels)
+
+
+def test_skip_legend_drops_only_the_named_rows(fixtures_dir: Path):
+    fmap, _ = build_map(
+        load_dashboard_data(fixtures_dir),
+        ALL_LAYERS,
+        skip_legend={"Bike lane in this direction", "Existing station"},
+    )
+
+    labels = layers_of(fmap, MapLegend)[0].labels
+    assert "Bike lane in this direction" not in labels
+    assert "Existing station" not in labels
+    assert "Priority corridor (missing lane)" in labels
+
+
+def _comparison_settings(settings: Settings, scenario: str) -> Settings:
+    """The main settings minus the three layers the small maps leave out."""
+    return replace(
+        settings,
+        scenario=scenario,
+        show_lanes=False,
+        show_routes=False,
+        show_population=False,
+    )
+
+
+def test_comparison_legend_disappears_when_the_main_legend_covers_it(fixtures_dir: Path):
+    data = load_dashboard_data(fixtures_dir)
+    main, _ = build_map(data, replace(ALL_LAYERS, scenario="lane_aware"))
+
+    small, _ = build_map(
+        data, _comparison_settings(ALL_LAYERS, "lane_aware"), skip_legend=legend_labels(main)
+    )
+
+    assert layers_of(small, MapLegend) == []
+
+
+def test_comparison_legend_keeps_rows_the_main_legend_does_not_have(fixtures_dir: Path):
+    data = load_dashboard_data(fixtures_dir)
+    main, _ = build_map(data, replace(ALL_LAYERS, scenario="lane_aware"))
+
+    small, _ = build_map(
+        data,
+        _comparison_settings(ALL_LAYERS, "lane_aware"),
+        summary=build_scenario_summary(data),
+        robustness_style=True,
+        skip_legend=legend_labels(main),
+    )
+
+    assert layers_of(small, MapLegend)[0].labels == ["Robust corridor (top-k in all 3)"]
+
+
+def test_legend_explains_the_arrows(fixtures_dir: Path):
+    data = load_dashboard_data(fixtures_dir)
+    shown, _ = build_map(data, ALL_LAYERS)
+    hidden, _ = build_map(data, replace(ALL_LAYERS, show_lanes=False))
+
+    shown_legend = layers_of(shown, MapLegend)[0].html
+    assert "Bike lane in this direction" in shown_legend
+    assert LANE_ARROW_COLOR in shown_legend
+    assert shown_legend.count("Bike lane in this direction") == 1
+    assert "Arrow points" not in shown_legend
+    assert "Arrow" not in layers_of(hidden, MapLegend)[0].html
 
 
 def test_legend_explains_the_lane_colours(fixtures_dir: Path):
