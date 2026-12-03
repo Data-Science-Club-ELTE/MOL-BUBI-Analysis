@@ -21,6 +21,7 @@ from bubi.dashboard.app import (
     LANE_ARROW_SIZE_PX,
     LANE_ARROW_SPACING_PX,
     LANE_COLOR,
+    LANE_WEIGHT,
     NO_LANE_COLOR,
     POPULATION_MAX_OPACITY,
     ROUTE_COLORS,
@@ -374,12 +375,16 @@ def test_lane_arrows_are_drawn_in_screen_space(fixtures_dir: Path):
     arrows = layers_of(fmap, LaneDirectionArrows)[0]
 
     assert (arrows.spacing, arrows.size) == (LANE_ARROW_SPACING_PX, LANE_ARROW_SIZE_PX)
+    # As wide as the lane stroke, so the arrowhead stays inside the lane line.
+    assert arrows.width == LANE_WEIGHT
     html = fmap.get_root().render()
     for token in (
         "latLngToContainerPoint",
         "containerPointToLatLng",
         "getLatLngs()",
         "setLatLngs",
+        "L.polygon(",
+        "fillColor",
         "zoomend",
         "moveend",
         "L.svg(",

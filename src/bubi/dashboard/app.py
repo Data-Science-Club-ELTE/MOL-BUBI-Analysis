@@ -95,11 +95,14 @@ NO_LANE_WEIGHT = 2.5
 # Both directions of a street share one geometry; each is drawn this far to the
 # right of its direction of travel so the two sit side by side.
 LANE_OFFSET_M = 4.0
-# Direction chevrons are placed in screen space, so they keep one size and one spacing at
-# every zoom. A dark green reads on the lane line and on both basemaps.
-LANE_ARROW_COLOR = "#14532d"
+# Arrowheads are painted inside the lane line, so they only need to contrast with the lane
+# colour: white reads on green. They are placed in screen space, so they keep one size and
+# one spacing at every zoom.
+LANE_ARROW_COLOR = "#ffffff"
 LANE_ARROW_SPACING_PX = 60
-LANE_ARROW_SIZE_PX = 5
+# Arrowhead length along travel. Its width is the lane's own stroke width, so the
+# arrowhead sits inside the lane line instead of sticking out of it.
+LANE_ARROW_SIZE_PX = 8
 METRIC_CRS = "EPSG:32634"  # UTM zone 34N, metres, covers Budapest
 SIMPLIFY_M = 1.0
 # About 1 m. Rounding coordinates keeps the city-wide layer small enough to load quickly.
@@ -477,11 +480,11 @@ def _line_swatch(color: str, weight: float) -> str:
 
 
 def _arrow_swatch(color: str) -> str:
-    """A chevron, the same shape the map draws along a lane line."""
+    """A lane bar holding the arrowhead the map draws inside the lane line."""
     return (
-        '<svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true">'
-        f'<path d="M2 2 L9 5.5 L2 9" fill="none" stroke="{color}" stroke-width="2" '
-        'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+        '<svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true">'
+        f'<rect x="0" y="3" width="22" height="{LANE_WEIGHT}" rx="2" fill="{LANE_COLOR}"/>'
+        f'<path d="M8 2.5 L15 5 L8 7.5 Z" fill="{color}"/></svg>'
     )
 
 
@@ -594,13 +597,15 @@ class LaneStatusLayer(_InlineDataLayer):
 
 
 class LaneDirectionArrows(MacroElement):
-    """A chevron every few screen pixels along each lane line, pointing along travel.
+    """An arrowhead every few screen pixels inside each lane line, pointing along travel.
 
-    The glyphs are placed in screen space, so they keep one size and one spacing at every
-    zoom; arrows baked into the geometry would collapse into the line when zoomed out and
-    spread out when zoomed in. The layer reads the coordinates already parsed on the page
-    from :class:`LaneStatusLayer` (``lane`` is that layer's JavaScript variable name), so
-    the page carries no second copy of the street network. Add it after the lane layer.
+    Each arrowhead is a filled triangle whose width is the lane's own stroke width, so it
+    sits inside the lane instead of sticking out of it. The glyphs are placed in screen
+    space, so they keep one size and one spacing at every zoom; arrowheads baked into the
+    geometry would collapse into the line when zoomed out and spread out when zoomed in.
+    The layer reads the coordinates already parsed on the page from
+    :class:`LaneStatusLayer` (``lane`` is that layer's JavaScript variable name), so the
+    page carries no second copy of the street network. Add it after the lane layer.
     """
 
     _template = Template(
@@ -617,13 +622,15 @@ class LaneDirectionArrows(MacroElement):
             if (!parts.length) return;
             var boxes = parts.map(function (part) { return L.latLngBounds(part); });
             var spacing = {{ this.spacing }}, size = {{ this.size }};
+            var half = {{ this.width }} / 2, back = size / 2;
             var toPoint = function (latlng) { return map.latLngToContainerPoint(latlng); };
             var toLatLng = function (x, y) { return map.containerPointToLatLng(L.point(x, y)); };
-            var arrows = L.polyline([], {
+            var arrows = L.polygon([], {
                 renderer: L.svg({padding: 0.5}),
-                color: {{ this.color|tojson }},
-                weight: 2,
-                opacity: 0.9,
+                stroke: false,
+                fill: true,
+                fillColor: {{ this.color|tojson }},
+                fillOpacity: 0.9,
                 interactive: false,
                 smoothFactor: 0
             }).addTo(map);
@@ -642,12 +649,12 @@ class LaneDirectionArrows(MacroElement):
                         for (var at = remaining; at <= d; at += spacing) {
                             var x = a.x + ux * at, y = a.y + uy * at;
                             if (x < -20 || y < -20 || x > area.x + 20 || y > area.y + 20) continue;
-                            var nx = -uy * 4, ny = ux * 4;
-                            out.push([
-                                toLatLng(x - ux * 3 + nx, y - uy * 3 + ny),
-                                toLatLng(x + ux * size, y + uy * size),
-                                toLatLng(x - ux * 3 - nx, y - uy * 3 - ny)
-                            ]);
+                            var nx = -uy * half, ny = ux * half;
+                            out.push([[
+                                toLatLng(x - ux * back + nx, y - uy * back + ny),
+                                toLatLng(x + ux * back, y + uy * back),
+                                toLatLng(x - ux * back - nx, y - uy * back - ny)
+                            ]]);
                         }
                         remaining = at - d;  // distance from this segment's end to the next glyph
                     }
@@ -671,6 +678,8 @@ class LaneDirectionArrows(MacroElement):
         self.color = LANE_ARROW_COLOR
         self.spacing = LANE_ARROW_SPACING_PX
         self.size = LANE_ARROW_SIZE_PX
+        # As wide as the lane's stroke, so the arrowhead sits inside the lane line.
+        self.width = LANE_WEIGHT
 
 
 class RouteVolumeLayer(_InlineDataLayer):
