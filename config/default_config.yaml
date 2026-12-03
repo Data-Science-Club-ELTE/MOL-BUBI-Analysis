@@ -1,0 +1,84 @@
+# MOL Bubi Recommendation System Configuration
+
+project:
+  name: "mol-bubi-recommender"
+  version: "0.1.0"
+  random_seed: 42
+
+spatial:
+  crs_exchange: "EPSG:4326"
+  crs_analysis: "EPSG:23700"  # Hungarian National Grid (HD72 / EOV)
+  h3_resolution: 9
+  study_area_bbox: [18.92, 47.35, 19.33, 47.61] # [min_lon, min_lat, max_lon, max_lat] Budapest
+
+network:
+  frozen_graph_version: "budapest_osm_20261121"
+  osm_extract_date: "2026-11-21"
+  bike_graph_file: "data/raw/budapest_osm_20261121-bike.graphml.gz"
+  walk_graph_file: "data/raw/budapest_osm_20261121-walk.graphml.gz"
+  network_metadata_file: "data/processed/network_metadata.json"
+  network_type: "bike"
+  walking_network_type: "walk"
+  elevation_dem_source: "copernicus_glo30_2021"  # docs/decisions/dem_source.md
+  # Tiles from the AWS Open Data copy; SHA-256 pins the exact input.
+  elevation_dem_dir: "data/raw/dem/copernicus_glo30"
+  elevation_dem_tiles:
+    - file: "Copernicus_DSM_COG_10_N47_00_E018_00_DEM.tif"
+      sha256: "7b44e390c85883b602e7f31fb76b5b4daa706d7d250bc195ff5e0dc9c6073801"
+    - file: "Copernicus_DSM_COG_10_N47_00_E019_00_DEM.tif"
+      sha256: "721c200cbe71cb23e8b6769361bb53ef4674a4bb622b60c813c4c0ec277390d7"
+  elevation_water_mask_tiles:
+    - file: "Copernicus_DSM_COG_10_N47_00_E018_00_WBM.tif"
+      sha256: "8168042136b028a3f03641ec20477afe63dbe56711e708ce86109bfd60d4f012"
+    - file: "Copernicus_DSM_COG_10_N47_00_E019_00_WBM.tif"
+      sha256: "52ecb59b080ca75a3b13b03b226332624b77d28f75346f0b1b291cc82a1b975f"
+  elevation_deadband_m: 2.0
+  elevation_max_grade: 0.25
+  # 3x3 mean on the surface model before sampling; 1 disables it.
+  elevation_smoothing_window: 3
+  uphill_penalty_alpha: 3.0
+  # Relative weight penalty on directed edges without a dedicated bike lane (0.05 = +5%).
+  no_lane_penalty: 0.075
+
+demand:
+  population_source: "worldpop_2026_CN_100m_R2025A"
+  population_source_file: "hun_pop_2026_CN_100m_R2025A_v1.tif"
+  population_raster_file: "pop_2026_budapest_bbox.tif"
+  population_threshold_per_cell: 100
+  gravity_scaling_k: 0.05
+  gravity_distance_decay: "exponential"  # or power_law
+  gravity_beta: 0.0002419675
+
+stations:
+  # Frozen Futár bicycle-rental snapshot behind data/processed/stations.parquet.
+  # Raw files are git-ignored; see docs/reference/ingestion_notes.md for where they are kept.
+  snapshot_date: "2026-10-18"
+  snapshot_file: "futar_bicycle_rental_20261018T163442Z.json"
+  snapshot_sha256: "8c3fe365e1f0e59e7136edeb028f0d9f9e05a07d84c3195d6a3215278511d302"
+
+station_scoring:
+  walk_coverage_threshold_m: 350.0
+  candidate_n: 10
+  min_spacing_m: 400.0
+  R: 400.0
+
+scenarios:
+  active:
+    - "baseline"
+    - "lane_aware"
+    - "population_only"
+  baseline:
+    description: "Existing Futár stations only"
+    siting_rule: "none"
+  lane_aware:
+    description: "Existing + N proposed stations scored by population x lane connectivity"
+    siting_rule: "population_x_lane_connectivity"
+  population_only:
+    description: "Existing + N proposed stations scored by population only"
+    siting_rule: "population_only"
+
+paths:
+  data_raw_dir: "data/raw"
+  data_processed_dir: "data/processed"
+  fixtures_dir: "tests/fixtures"
+  exports_dir: "outputs/exports"
