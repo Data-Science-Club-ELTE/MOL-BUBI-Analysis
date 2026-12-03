@@ -93,14 +93,16 @@ dedicated bike lane.
 | Size | Geometries are simplified to 1 m and coordinates rounded to 5 decimals (about 1 m). |
 | Drawing | The map uses Leaflet's canvas renderer (`prefer_canvas=True`). The street layer ignores the mouse; checking every line on each mouse move makes the map lag. |
 | Caching | The layer is built once per data version (`st.cache_resource`) and reused on every rerun. |
+| Direction arrows | `LaneDirectionArrows` places a chevron every 60 screen px along each drawn lane line, pointing along travel, and rebuilds it after each zoom or pan. Screen-space glyphs keep the same size and spacing at every zoom, and the layer reads the coordinates the lane layer already put on the page, so the payload does not grow with the network (the script adds 3 KB). |
 
 Existing stations are also one GeoJSON layer instead of one marker each. Hovering a station still
 shows its name and ID. Clicking the map does not rerun the app.
 
 ### Legend
 
-A legend in the bottom-right corner of the map lists only the layers that are switched on, and
-explains that each direction of a street is drawn on its own side.
+A legend in the bottom-right corner of the map lists only the layers that are switched on,
+explains that each direction of a street is drawn on its own side, and shows the chevron that marks
+the direction of travel.
 
 ### Proposed stations
 
@@ -154,6 +156,9 @@ page for only 20,000 edges.
 - Corridors and population cells are still drawn one object each. That is fine for the top
   corridors, but the population layer may need the same treatment at city scale. Routes are
   handled in week 3 (section 6).
+- Direction arrows live in screen space, so they follow the browser view rather than the data: they
+  are not part of the GeoJSON exports, and during a zoom gesture the glyphs scale with the old view
+  until the zoom ends and they are redrawn.
 - Lane status mirrors the OSM tags. Missing or stale tags can hide a lane or claim one that is not
   there, so check every suggested new lane against recent satellite imagery and a site visit before
   it enters a plan.

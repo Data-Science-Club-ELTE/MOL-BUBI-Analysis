@@ -17,6 +17,9 @@ from shapely.geometry import LineString
 from streamlit.testing.v1 import AppTest
 
 from bubi.dashboard.app import (
+    LANE_ARROW_COLOR,
+    LANE_ARROW_SIZE_PX,
+    LANE_ARROW_SPACING_PX,
     LANE_COLOR,
     NO_LANE_COLOR,
     POPULATION_MAX_OPACITY,
@@ -24,6 +27,7 @@ from bubi.dashboard.app import (
     ROUTE_FIELDS,
     ROUTE_LEVELS,
     ROUTE_WEIGHTS,
+    LaneDirectionArrows,
     LaneStatusLayer,
     MapLegend,
     RouteVolumeLayer,
@@ -347,6 +351,73 @@ def test_lane_colours_are_chosen_in_the_browser(fixtures_dir: Path):
     assert "_styler" not in html
     assert LANE_COLOR in html and NO_LANE_COLOR in html
     assert "preferCanvas" in html
+
+
+# ---------------------------------------------------------------- lane direction arrows
+
+
+def test_lane_arrows_reference_the_lane_layer(fixtures_dir: Path):
+    fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
+
+    arrows = layers_of(fmap, LaneDirectionArrows)
+    lane_layers = layers_of(fmap, LaneStatusLayer)
+    assert len(arrows) == 1 and len(lane_layers) == 1
+    assert arrows[0].lane == lane_layers[0].get_name()
+    # The lane layer must be added first: the arrows read its geometry on the page.
+    children = list(fmap._children.values())
+    assert children.index(lane_layers[0]) < children.index(arrows[0])
+    assert lane_layers[0].get_name() in fmap.get_root().render()
+
+
+def test_lane_arrows_are_drawn_in_screen_space(fixtures_dir: Path):
+    fmap, _ = build_map(load_dashboard_data(fixtures_dir), ALL_LAYERS)
+    arrows = layers_of(fmap, LaneDirectionArrows)[0]
+
+    assert (arrows.spacing, arrows.size) == (LANE_ARROW_SPACING_PX, LANE_ARROW_SIZE_PX)
+    html = fmap.get_root().render()
+    for token in (
+        "latLngToContainerPoint",
+        "containerPointToLatLng",
+        "getLatLngs()",
+        "setLatLngs",
+        "zoomend",
+        "moveend",
+        "L.svg(",
+        "bubi-lane-arrows",
+    ):
+        assert token in html
+    # No second copy of the network: the layer never receives coordinates of its own.
+    assert not hasattr(arrows, "data")
+
+
+def test_lane_arrows_follow_the_lane_toggle(fixtures_dir: Path):
+    data = load_dashboard_data(fixtures_dir)
+    shown, _ = build_map(data, ALL_LAYERS)
+    hidden, _ = build_map(data, replace(ALL_LAYERS, show_lanes=False))
+
+    assert layers_of(shown, LaneDirectionArrows) and not layers_of(hidden, LaneDirectionArrows)
+    assert "bubi-lane-arrows" in shown.get_root().render()
+    assert "bubi-lane-arrows" not in hidden.get_root().render()
+
+
+def test_lane_arrows_tolerate_an_empty_lane_layer(fixtures_dir: Path):
+    data = load_dashboard_data(fixtures_dir)
+    data.tables["edges"] = two_way_street(lane_forward=False, lane_back=False)
+
+    fmap, _ = build_map(data, replace(ALL_LAYERS, show_corridors=False))
+
+    assert len(layers_of(fmap, LaneDirectionArrows)) == 1
+    assert "getLayers()[0]" in fmap.get_root().render()
+
+
+def test_legend_explains_the_arrows(fixtures_dir: Path):
+    data = load_dashboard_data(fixtures_dir)
+    shown, _ = build_map(data, ALL_LAYERS)
+    hidden, _ = build_map(data, replace(ALL_LAYERS, show_lanes=False))
+
+    shown_legend = layers_of(shown, MapLegend)[0].html
+    assert "direction of travel" in shown_legend and LANE_ARROW_COLOR in shown_legend
+    assert "Arrow" not in layers_of(hidden, MapLegend)[0].html
 
 
 def test_legend_explains_the_lane_colours(fixtures_dir: Path):

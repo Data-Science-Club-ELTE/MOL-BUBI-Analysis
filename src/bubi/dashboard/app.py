@@ -4,7 +4,7 @@ The layout follows ``WIREFRAME.md``. It reads the contract tables through
 :mod:`bubi.dashboard.data` (pipeline outputs or sample fixtures, never an external
 API) and shows a clear message instead of crashing when data is missing or invalid.
 Week 2 draws the whole Budapest street network as one GeoJSON layer coloured by
-per-direction lane status, with a legend.
+per-direction lane status, with direction arrows drawn in the browser and a legend.
 
 Run with ``make dashboard``.
 """
@@ -95,6 +95,11 @@ NO_LANE_WEIGHT = 2.5
 # Both directions of a street share one geometry; each is drawn this far to the
 # right of its direction of travel so the two sit side by side.
 LANE_OFFSET_M = 4.0
+# Direction chevrons are placed in screen space, so they keep one size and one spacing at
+# every zoom. A dark green reads on the lane line and on both basemaps.
+LANE_ARROW_COLOR = "#14532d"
+LANE_ARROW_SPACING_PX = 60
+LANE_ARROW_SIZE_PX = 5
 METRIC_CRS = "EPSG:32634"  # UTM zone 34N, metres, covers Budapest
 SIMPLIFY_M = 1.0
 # About 1 m. Rounding coordinates keeps the city-wide layer small enough to load quickly.
@@ -471,6 +476,15 @@ def _line_swatch(color: str, weight: float) -> str:
     )
 
 
+def _arrow_swatch(color: str) -> str:
+    """A chevron, the same shape the map draws along a lane line."""
+    return (
+        '<svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true">'
+        f'<path d="M2 2 L9 5.5 L2 9" fill="none" stroke="{color}" stroke-width="2" '
+        'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    )
+
+
 def _gradient_swatch(colors: tuple[str, ...] | list[str]) -> str:
     """A bar standing for a continuous scale, from its left end to its right end."""
     return (
@@ -577,6 +591,86 @@ class LaneStatusLayer(_InlineDataLayer):
         self.layer_name = name
         self.geojson = geojson
         self.style = LANE_STYLE_JS
+
+
+class LaneDirectionArrows(MacroElement):
+    """A chevron every few screen pixels along each lane line, pointing along travel.
+
+    The glyphs are placed in screen space, so they keep one size and one spacing at every
+    zoom; arrows baked into the geometry would collapse into the line when zoomed out and
+    spread out when zoomed in. The layer reads the coordinates already parsed on the page
+    from :class:`LaneStatusLayer` (``lane`` is that layer's JavaScript variable name), so
+    the page carries no second copy of the street network. Add it after the lane layer.
+    """
+
+    _template = Template(
+        """
+        {% macro script(this, kwargs) %}
+        (function () {
+            var map = {{ this._parent.get_name() }};
+            var lane = {{ this.lane }};
+            var source = lane.getLayers ? lane.getLayers()[0] : null;
+            if (!source) return;
+            var parts = source.getLatLngs();
+            if (!Array.isArray(parts[0])) parts = [parts];  // one LineString, not a list
+            parts = parts.filter(function (part) { return part.length > 1; });
+            if (!parts.length) return;
+            var boxes = parts.map(function (part) { return L.latLngBounds(part); });
+            var spacing = {{ this.spacing }}, size = {{ this.size }};
+            var toPoint = function (latlng) { return map.latLngToContainerPoint(latlng); };
+            var toLatLng = function (x, y) { return map.containerPointToLatLng(L.point(x, y)); };
+            var arrows = L.polyline([], {
+                renderer: L.svg({padding: 0.5}),
+                color: {{ this.color|tojson }},
+                weight: 2,
+                opacity: 0.9,
+                interactive: false,
+                smoothFactor: 0
+            }).addTo(map);
+            var redraw = function () {
+                var view = map.getBounds().pad(0.1), area = map.getSize(), out = [];
+                // Counted across the whole network in view, so short street edges do not
+                // swallow the glyphs: one chevron per spacing pixels of drawn lane.
+                var remaining = spacing / 2;
+                for (var i = 0; i < parts.length; i++) {
+                    if (!boxes[i].intersects(view)) continue;
+                    var points = parts[i].map(toPoint);
+                    for (var j = 0; j < points.length - 1; j++) {
+                        var a = points[j], b = points[j + 1], d = a.distanceTo(b);
+                        if (!d) continue;  // repeated point
+                        var ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
+                        for (var at = remaining; at <= d; at += spacing) {
+                            var x = a.x + ux * at, y = a.y + uy * at;
+                            if (x < -20 || y < -20 || x > area.x + 20 || y > area.y + 20) continue;
+                            var nx = -uy * 4, ny = ux * 4;
+                            out.push([
+                                toLatLng(x - ux * 3 + nx, y - uy * 3 + ny),
+                                toLatLng(x + ux * size, y + uy * size),
+                                toLatLng(x - ux * 3 - nx, y - uy * 3 - ny)
+                            ]);
+                        }
+                        remaining = at - d;  // distance from this segment's end to the next glyph
+                    }
+                }
+                arrows.setLatLngs(out);
+                var element = arrows.getElement();
+                if (element) element.setAttribute("id", "bubi-lane-arrows");
+            };
+            map.on("zoomend moveend resize", redraw);
+            redraw();
+        })();
+        {% endmacro %}
+        """
+    )
+
+    def __init__(self, lane: str, name: str = "Bike-lane direction arrows") -> None:
+        super().__init__()
+        self._name = "LaneDirectionArrows"
+        self.layer_name = name
+        self.lane = lane
+        self.color = LANE_ARROW_COLOR
+        self.spacing = LANE_ARROW_SPACING_PX
+        self.size = LANE_ARROW_SIZE_PX
 
 
 class RouteVolumeLayer(_InlineDataLayer):
@@ -710,8 +804,12 @@ def build_map(
 
     if settings.show_lanes and not edges.empty:
         geojson = lane_geojson if lane_geojson is not None else lane_status_geojson(edges)
-        fmap.add_child(LaneStatusLayer(geojson))
+        lane_layer = LaneStatusLayer(geojson)
+        fmap.add_child(lane_layer)
+        # After the lane layer: the arrows read its parsed geometry from the page.
+        fmap.add_child(LaneDirectionArrows(lane_layer.get_name()))
         legend.append((_line_swatch(LANE_COLOR, LANE_WEIGHT), "Bike lane in this direction"))
+        legend.append((_arrow_swatch(LANE_ARROW_COLOR), "Arrow points in the direction of travel"))
 
     routes_table = data.get("routes")
     routes = for_scenario(routes_table, scenario)
@@ -871,7 +969,7 @@ def build_map(
         if settings.show_lanes or route_shown:
             note.append(
                 "Each direction of a street is drawn on the right-hand side of travel, so a "
-                "two-way street shows two lines."
+                "two-way street shows two lines. Arrows point in the direction of travel."
             )
         if route_shown:
             note.append(f"Route volume, darker and wider = more trips. {route_layer.label}.")
