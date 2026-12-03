@@ -10,16 +10,16 @@ MOL Bubi is Budapest's bike-sharing system. This project builds an interactive m
 
 | Name | Expected responsibilities |
 | :--- | :--- |
-| Ismail Oguz Karaduman | Project lead; scope, architecture and the frozen data contract; CI; bike-lane tagging rule; frozen network; population aggregation; PR review |
-| Matyas Zemen | OpenStreetMap street and walking graph prototypes |
-| Saidul Islam Nayan | Gravity demand model and beta calibration; lane connectivity; corridor continuity; scenario comparison |
-| Gulzina Karimova | Profiling quality checks; station catchment analysis; technical and quality reports |
-| Aizirek Muradylova | Evaluation metrics; demo storyboard; traceability report; evaluation report and evidence pack |
-| Nehir Percin | Futár station ingestion; observed-route converter; pipeline stages and reproducibility; DEM and map-matching plans |
-| Robbinson Barros | Routing engine with slope penalty and caching; station snapping; routing tests and performance benchmark |
-| Mina Soydal | Route volumes; gap detection and edge scoring; corridor merging and ranking; corridor CI suite |
-| Doga Musluoglu | Dashboard map, route-volume layer, comparison panel; GeoJSON and CSV exports |
-| Amina Tynybekova | Scenario runner; station candidates from real tables; station selection sensitivity sweep |
+| Ismail Oguz Karaduman | Project Lead, project plan and architecture, workflow setup and PR review |
+| Matyas Zemen | Map data preparation and network prototypes |
+| Saidul Islam Nayan | Data science: demand modeling and scoring |
+| Gulzina Karimova | Data profiling and reporting |
+| Aizirek Muradylova | Evaluation and technical reporting |
+| Nehir Percin | Data collection and pipeline |
+| Robbinson Barros | Routing engine and performance |
+| Mina Soydal | Corridor analysis and testing |
+| Doga Musluoglu | Dashboard and data visualization |
+| Amina Tynybekova | Scenario analysis and station selection |
 
 ---
 
@@ -102,7 +102,7 @@ The project uses the following tools and technologies:
    make dashboard
    ```
 
-Raw inputs are not in git because of size and licensing. Restore the frozen Futár snapshot and the WorldPop raster as described in [docs/reference/ingestion_notes.md](docs/reference/ingestion_notes.md); the network build additionally needs `osmium` and the Geofabrik PBF extract. Individual pieces run through `make scenarios`, `make routes` and `make traceability-report`.
+Raw inputs are not in git because of size and licensing. Download them from the [shared Drive folder](https://drive.google.com/drive/folders/1zaJCPj-k_v3IR585-HpXSH_U4XgkSwRO?usp=sharing) and restore the frozen Futár snapshot and the WorldPop raster as described in [docs/reference/ingestion_notes.md](docs/reference/ingestion_notes.md); the network build additionally needs `osmium` and the Geofabrik PBF extract. Individual pieces run through `make scenarios`, `make routes` and `make traceability-report`.
 
 ---
 
