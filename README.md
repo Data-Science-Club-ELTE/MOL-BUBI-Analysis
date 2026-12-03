@@ -1,8 +1,10 @@
-# MOL Bubi Bike-Lane & Station Recommendation Tool
+# Cycle Next
+
+*Bike-lane and station recommendations for Budapest.*
 
 ## Brief project description
 
-MOL Bubi is Budapest's bike-sharing system. This project builds an interactive map that combines station locations, the OpenStreetMap street network and a population raster to rank the road directions with bicycle demand but no dedicated bike lane, and to propose sites for new docking stations. It is a student project from the Data Science Club at ELTE, prepared for review with BKK Zrt., Budapest's transport authority.
+Cycle Next is an interactive decision-support tool for MOL Bubi and BKK, Budapest's bike-sharing system. It combines station locations, the OpenStreetMap street network and a population raster to rank the road directions that carry bicycle demand but have no dedicated bike lane, and to propose sites for new docking stations. It is a student project from the Data Science Club at ELTE, prepared for review with BKK Zrt., Budapest's transport authority.
 
 ---
 
@@ -10,7 +12,7 @@ MOL Bubi is Budapest's bike-sharing system. This project builds an interactive m
 
 | Name | Contributions |
 | :--- | :--- |
-| Ismail Oguz Karaduman | Led the project; set the plan and architecture; managed the workflow and reviewed pull requests; contributed to the network, population and dashboard features; wrote the documentation |
+| Ismail Oguz Karaduman | Led the project; set the plan and architecture; managed the workflow and reviewed pull requests; contributed to the dashboard features, population and network; wrote the documentation |
 | Matyas Zemen | Prototyped the Budapest street and walking graph from map data |
 | Saidul Islam Nayan | Built the demand model, the station and corridor scoring, and the scenario comparison |
 | Gulzina Karimova | Wrote the technical and quality reports; added data quality checks, catchment analysis and the data dictionary |
