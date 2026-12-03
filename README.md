@@ -10,7 +10,7 @@ MOL Bubi is Budapest's bike-sharing system. This project builds an interactive m
 
 | Name | Contributions |
 | :--- | :--- |
-| Ismail Oguz Karaduman | Led the project; set the plan and architecture; managed the workflow and reviewed all pull requests; built the bike-lane rule, network, elevation, population and dashboard features; wrote the documentation |
+| Ismail Oguz Karaduman | Led the project; set the plan and architecture; managed the workflow and reviewed pull requests; contributed to the network, population and dashboard features; wrote the documentation |
 | Matyas Zemen | Prototyped map data preparation and street network graphs |
 | Saidul Islam Nayan | Built the demand model and scoring (data science) |
 | Gulzina Karimova | Checked data quality and wrote the technical and quality reports |
