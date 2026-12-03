@@ -66,7 +66,7 @@ Where the code differs from the design doc:
 |---|---|---|
 | Visual sanity review | Geoinformatics member, on the dashboard map | Not started (waiting on real network in `network/graph.py`) |
 | Stability across seeds and parameters | Clean rebuild reproducibility is covered by `scripts/check_reproducibility.py` and tested in `test_run_pipeline.py`. Initial threshold sensitivity is checked on fixtures by `scripts/lane_connectivity_pass_rate.py`. The trip generator is deterministic (D16), so seed variation does not apply. Parameter sensitivity across thresholds (metrics M14-M16 in `evaluation-metrics.md`) remains draft | Partial |
-| Traceability | This matrix (`docs/traceability-matrix.md`), `docs/data_dictionary.md`, `docs/source_inventory.md`, and dashboard metadata tooltips. Automated report in `profiling/profiler.py` is still a stub | In progress |
+| Traceability | This matrix (`docs/reports/traceability-matrix.md`), `docs/data_dictionary.md`, `docs/source_inventory.md`, and dashboard metadata tooltips. Automated report in `profiling/profiler.py` is still a stub | In progress |
 | Scenario comparability | Siting, scoring, and dashboard layer switching support all 3 scenarios; parity rule fixed in D14/§7.3. Scenario runner in `scenarios/runner.py` is still a stub | Partial |
 | Contract compliance | Every contract table validates against Pandera schemas in `src/bubi/contracts/schemas.py`. Automated on CI and in `tests/test_contracts.py` | Done |
 

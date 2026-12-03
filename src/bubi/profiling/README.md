@@ -48,7 +48,7 @@ Without `make` (for example on Windows), run the same script with the project Py
 .venv\Scripts\python.exe scripts/generate_traceability_report.py  # Windows
 ```
 
-The script writes `docs/traceability_report.md` and prints the source and the number of corridors, stations, mismatches and gaps. Options and their defaults: `--processed-dir data/processed`, `--fixtures-dir tests/fixtures`, `--config config/default_config.yaml`, `--top-k 10` and `--out docs/traceability_report.md`. N and station spacing come from `station_scoring.candidate_n` and `station_scoring.min_spacing_m` in `config/default_config.yaml`.
+The script writes `docs/reports/traceability_report.md` and prints the source and the number of corridors, stations, mismatches and gaps. Options and their defaults: `--processed-dir data/processed`, `--fixtures-dir tests/fixtures`, `--config config/default_config.yaml`, `--top-k 10` and `--out docs/reports/traceability_report.md`. N and station spacing come from `station_scoring.candidate_n` and `station_scoring.min_spacing_m` in `config/default_config.yaml`.
 
 ### Inputs
 

@@ -6,7 +6,7 @@ From the repository root, after `make install`:
     .venv/Scripts/python.exe scripts/compute_evaluation_metrics.py   # Windows
     .venv/bin/python scripts/compute_evaluation_metrics.py           # macOS / Linux
 
-It prints the Markdown tables that docs/evaluation_report.md carries. A test checks that
+It prints the Markdown tables that docs/reports/evaluation_report.md carries. A test checks that
 the report holds this exact output, so after any data change rerun it and paste the
 result into the report. Every table is validated against its contract schema on load.
 """
@@ -289,7 +289,7 @@ def _num(value: float | None, digits: int = 2, missing: str = "n/a") -> str:
 
 
 def format_report(result: dict[str, Any]) -> str:
-    """The Markdown tables for docs/evaluation_report.md, ASCII only."""
+    """The Markdown tables for docs/reports/evaluation_report.md, ASCII only."""
     p, sc = result["params"], result["scenarios"]
     k, n = p["top_k"], p["candidate_n"]
     na = "n/a (baseline)"

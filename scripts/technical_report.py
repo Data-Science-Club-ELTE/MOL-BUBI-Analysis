@@ -1,4 +1,4 @@
-"""Write docs/technical_report.md and docs/quality_report_final.md (issue #74).
+"""Write docs/reports/technical_report.md and docs/reports/quality_report_final.md (issue #74).
 
 One command, from the repository root after `make install`:
 
@@ -69,8 +69,8 @@ def commit_hash() -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--report", default="docs/technical_report.md")
-    parser.add_argument("--quality", default="docs/quality_report_final.md")
+    parser.add_argument("--report", default="docs/reports/technical_report.md")
+    parser.add_argument("--quality", default="docs/reports/quality_report_final.md")
     args = parser.parse_args()
 
     sources = {t: locate(t) for t in TABLES}

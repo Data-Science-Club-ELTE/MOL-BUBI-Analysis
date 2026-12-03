@@ -1,4 +1,4 @@
-"""Write docs/quality_report_week2.md: quality checks for stations, population and edges (#17).
+"""Write docs/reports/quality_report_week2.md: quality checks for stations, population and edges (#17).
 
 Run from the repository root after `make install`:
 
@@ -26,7 +26,7 @@ def main() -> None:
     parser.add_argument("--edges", default="data/processed/edges.parquet")
     parser.add_argument("--futar-count", type=int, default=FUTAR_STATION_COUNT)
     parser.add_argument("--official-population", type=float, default=None)
-    parser.add_argument("--out", default="docs/quality_report_week2.md")
+    parser.add_argument("--out", default="docs/reports/quality_report_week2.md")
     args = parser.parse_args()
 
     options = {

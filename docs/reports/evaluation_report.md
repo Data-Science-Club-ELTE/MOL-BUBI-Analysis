@@ -231,11 +231,11 @@ includes the header. Settings not listed keep their defaults: basemap OpenStreet
 
 | File | Storyboard step | Named fixture scenario | Sidebar settings | What it shows |
 |---|---|---|---|---|
-| `evidence/01_baseline_stations_lanes_routes.png` | 1 | `baseline` | Existing stations on, Bike-lane coverage on, Synthetic routes on, Top corridors off | 5 stations, lane status per direction, synthetic route volume (the legend also reads "Synthetic demo data (D5): not observed cycling") |
-| `evidence/02_baseline_lane_coverage_vs_top_corridors.png` | 2 | `baseline` | Existing stations off, Proposed stations off, Bike-lane coverage on, Synthetic routes off, Top corridors on | Lane coverage against the 3 baseline top corridors |
-| `evidence/03a_lane_aware_top_corridors.png` | 3 | `lane_aware` | Existing stations on, **Proposed stations off**, Bike-lane coverage on, Synthetic routes off, Top corridors on; tab "Top corridors" | The `lane_aware` top corridor and the corridors table |
-| `evidence/03b_lane_aware_station_candidates.png` | 3 | `lane_aware` | As 03a; tab "Station candidates" | The two proposed `lane_aware` stations with population, lane connectivity, score and rank |
-| `evidence/04_scenario_comparison.png` | 4 | `lane_aware` selected; the area shows all three | As 03a | Three scenario maps and the comparison table (proposed stations, corridors, synthetic trips) |
+| `../evidence/01_baseline_stations_lanes_routes.png` | 1 | `baseline` | Existing stations on, Bike-lane coverage on, Synthetic routes on, Top corridors off | 5 stations, lane status per direction, synthetic route volume (the legend also reads "Synthetic demo data (D5): not observed cycling") |
+| `../evidence/02_baseline_lane_coverage_vs_top_corridors.png` | 2 | `baseline` | Existing stations off, Proposed stations off, Bike-lane coverage on, Synthetic routes off, Top corridors on | Lane coverage against the 3 baseline top corridors |
+| `../evidence/03a_lane_aware_top_corridors.png` | 3 | `lane_aware` | Existing stations on, **Proposed stations off**, Bike-lane coverage on, Synthetic routes off, Top corridors on; tab "Top corridors" | The `lane_aware` top corridor and the corridors table |
+| `../evidence/03b_lane_aware_station_candidates.png` | 3 | `lane_aware` | As 03a; tab "Station candidates" | The two proposed `lane_aware` stations with population, lane connectivity, score and rank |
+| `../evidence/04_scenario_comparison.png` | 4 | `lane_aware` selected; the area shows all three | As 03a | Three scenario maps and the comparison table (proposed stations, corridors, synthetic trips) |
 
 "Proposed stations" is off in 03a, 03b and 04 because of a dashboard bug: with it on, the
 `lane_aware` and `population_only` maps do not draw at all (section 8, issue K5). The
@@ -247,23 +247,23 @@ wait on #79 (section 7). This report gives their numbers in section 3.
 
 ### 01: Stations, lanes and synthetic routes (`baseline`)
 
-![Baseline: stations, bike-lane coverage and synthetic routes](evidence/01_baseline_stations_lanes_routes.png)
+![Baseline: stations, bike-lane coverage and synthetic routes](../evidence/01_baseline_stations_lanes_routes.png)
 
 ### 02: Lane coverage against top corridors (`baseline`)
 
-![Baseline: lane coverage against top corridors](evidence/02_baseline_lane_coverage_vs_top_corridors.png)
+![Baseline: lane coverage against top corridors](../evidence/02_baseline_lane_coverage_vs_top_corridors.png)
 
 ### 03a: Top corridors (`lane_aware`)
 
-![lane_aware: top corridor on the map and in the corridors table](evidence/03a_lane_aware_top_corridors.png)
+![lane_aware: top corridor on the map and in the corridors table](../evidence/03a_lane_aware_top_corridors.png)
 
 ### 03b: Station candidates (`lane_aware`)
 
-![lane_aware: station candidates table](evidence/03b_lane_aware_station_candidates.png)
+![lane_aware: station candidates table](../evidence/03b_lane_aware_station_candidates.png)
 
 ### 04: Scenario comparison
 
-![Scenario comparison: three maps and the comparison table](evidence/04_scenario_comparison.png)
+![Scenario comparison: three maps and the comparison table](../evidence/04_scenario_comparison.png)
 
 These screenshots were captured before the fixture rerun in #105 and #106. Their on-screen
 numbers are historical and do not match section 3, which is now generated from full
@@ -292,7 +292,7 @@ tables they would be combined with do not exist yet.
 
 ## 6. Cross-check against the technical report
 
-**Status: #74 is closed and `docs/technical_report.md` is merged via PR #100.** The
+**Status: #74 is closed and `docs/reports/technical_report.md` is merged via PR #100.** The
 cross-check below was run against the pre-merge branch `technical-report` (commit
 `bdc82c6`). X1 is resolved by #103; X2 remains to be checked against the merged report.
 The cross-check also predates the #105 and #106 fixture rerun, so its corridor and label
@@ -346,7 +346,7 @@ Only #79 remains open. #74 and #61 are closed.
 | #79 Dashboard scenario difference layers and comparison panel | Doga Musluoglu | Screenshots of M1, M6, M11, M13, the robust and station-dependent labels, and the difference toggle. PR #92 was closed without merging. |
 
 **Resolved dependencies.**
-- #74 closed on 29 November 2026 when PR #100 merged `docs/technical_report.md`. Rerun section 6 against the merged report.
+- #74 closed on 29 November 2026 when PR #100 merged `docs/reports/technical_report.md`. Rerun section 6 against the merged report.
 - #61 closed on 29 November 2026. M10, M11 and M12 are now computable for the expansion scenarios.
 - K1 and K2 are fixed by #103. Station candidates are now selected by the stations module,
   so the fixture matches the traceability check and the two expansion scenarios propose

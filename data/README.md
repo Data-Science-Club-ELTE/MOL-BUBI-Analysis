@@ -17,4 +17,4 @@ derived from Copernicus DEM GLO-30. Redistributing them carries this notice:
 > liability for any use of the Copernicus WorldDEM-30.
 
 The source tiles and their SHA-256 values are recorded in `config/default_config.yaml` and
-`docs/dem_source.md`.
+`docs/decisions/dem_source.md`.

@@ -75,9 +75,9 @@ A second request about 4.5 hours later (21:08 UTC, 962 records) was compared wit
 | Frozen Futár snapshot | `data/raw/futar_bicycle_rental_20261018T163442Z.json` | No (`data/raw/` is ignored) | Drive `MOL-BUBI_DSC/raw_futar_bicycle_rental` | `stations` |
 | Second Futár snapshot and both `.meta.json` files | `data/raw/` | No | Same Drive folder | None; kept as evidence (§6) |
 | Processed stations table | `data/processed/stations.parquet` | Yes | The repository | Input to `candidates` and `trips` |
-| Population raster | `data/raw/pop_2026_budapest_bbox.tif` (492 × 312 window of `hun_pop_2026_CN_100m_R2025A_v1.tif`; same window as the earlier `worldpop2026_density.tif`) | No (`data/raw/` is ignored) | Drive `MOL-BUBI_DSC/raw_population` | `population`; ODbL 1.0, see `docs/population_source.md` |
+| Population raster | `data/raw/pop_2026_budapest_bbox.tif` (492 × 312 window of `hun_pop_2026_CN_100m_R2025A_v1.tif`; same window as the earlier `worldpop2026_density.tif`) | No (`data/raw/` is ignored) | Drive `MOL-BUBI_DSC/raw_population` | `population`; ODbL 1.0, see `docs/decisions/population_source.md` |
 | OSM extract and frozen graphs | `data/raw/hungary-261121.osm.pbf`; `data/raw/budapest_osm_20261121-bike.graphml.gz` and `-walk.graphml.gz` | No (`data/raw/` is ignored) | Project Drive | `edges` (#15); freeze `budapest_osm_20261121` |
-| Copernicus DEM GLO-30 tiles | `data/raw/dem/copernicus_glo30/Copernicus_DSM_COG_10_N47_00_E018_00_DEM.tif` and `...E019...` | No | Public AWS bucket; commands in `docs/dem_source.md` §6 | `edges` and `node_elevations` (#31); checked against `network.elevation_dem_tiles` |
+| Copernicus DEM GLO-30 tiles | `data/raw/dem/copernicus_glo30/Copernicus_DSM_COG_10_N47_00_E018_00_DEM.tif` and `...E019...` | No | Public AWS bucket; commands in `docs/decisions/dem_source.md` §6 | `edges` and `node_elevations` (#31); checked against `network.elevation_dem_tiles` |
 | Copernicus water masks | `..._N47_00_E018_00_WBM.tif` and `...E019...` in the same directory | No | Same bucket, `AUXFILES/` prefix | #31; checked against `network.elevation_water_mask_tiles` |
 | Real trips and GPS points | None received | No | None | Not wired into the pipeline yet; see `src/bubi/ingestion/README.md` §8 |
 
@@ -94,7 +94,7 @@ sha256sum data/raw/futar_bicycle_rental_20261018T163442Z.json
 ```
 
 4. Download `pop_2026_budapest_bbox.tif` from the Drive folder `MOL-BUBI_DSC/raw_population` and put it in `data/raw/`. Its SHA-256 is listed in §11. The `population` stage fails and names this file if it is missing.
-5. Download the two DEM tiles and the two water masks with the commands in `docs/dem_source.md` §6, into `data/raw/dem/copernicus_glo30/`. `scripts/build_network.py` checks each file against the SHA-256 values in `network.elevation_dem_tiles` and `network.elevation_water_mask_tiles`, so a truncated or different download stops the build.
+5. Download the two DEM tiles and the two water masks with the commands in `docs/decisions/dem_source.md` §6, into `data/raw/dem/copernicus_glo30/`. `scripts/build_network.py` checks each file against the SHA-256 values in `network.elevation_dem_tiles` and `network.elevation_water_mask_tiles`, so a truncated or different download stops the build.
 
 ### 10.3 Environment variables
 
@@ -247,7 +247,7 @@ If a raw file is missing, the stage that reads it is reported as `FAIL` with the
 
 ## 11. Population raster and table (Issue #23)
 
-- Source: WorldPop Hungary 2026 constrained, release R2025A v1, 100 m nominal (3 arc-second), EPSG:4326, Float32, NoData −99999, ODbL 1.0 (WorldPop's licence carve-out for constrained products; see `docs/population_source.md` §8). File: `data/raw/hun_pop_2026_CN_100m_R2025A_v1.tif`.
+- Source: WorldPop Hungary 2026 constrained, release R2025A v1, 100 m nominal (3 arc-second), EPSG:4326, Float32, NoData −99999, ODbL 1.0 (WorldPop's licence carve-out for constrained products; see `docs/decisions/population_source.md` §8). File: `data/raw/hun_pop_2026_CN_100m_R2025A_v1.tif`.
 - Clipped study-area raster: `data/raw/pop_2026_budapest_bbox.tif`, 492 × 312 pixels, 547,749 bytes, SHA-256 `936e282432b62896bb347a440ccf83a7c824b210fb2ac35902205c4168b36f6c`. It is uploaded to the project shared Drive folder together with the other raw inputs.
 - Clip command (no resampling, native grid):
 

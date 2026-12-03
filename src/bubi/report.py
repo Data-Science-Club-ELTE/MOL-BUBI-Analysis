@@ -234,7 +234,7 @@ def build_technical_report(
         "Real inputs: BKK Futár station snapshot, WorldPop 2026 constrained population and, "
         "where listed above, the frozen OSM street network. No observed trip data exists; "
         "trip counts and routes are synthetic (appendix §1.1). Data "
-        "quality is reported in `docs/quality_report_final.md`.",
+        "quality is reported in `docs/reports/quality_report_final.md`.",
         "",
         "## 3. Method",
         "",
@@ -288,7 +288,7 @@ def build_technical_report(
         command,
         "```",
         "",
-        "This writes `docs/technical_report.md` and `docs/quality_report_final.md`. It needs "
+        "This writes `docs/reports/technical_report.md` and `docs/reports/quality_report_final.md`. It needs "
         "`data/processed/stations.parquet` and `data/processed/population.parquet` "
         "(see `docs/ingestion_notes.md` §10 and `src/bubi/population/README.md`); missing "
         "tables fall back to `tests/fixtures/` and are labelled as fixtures.",

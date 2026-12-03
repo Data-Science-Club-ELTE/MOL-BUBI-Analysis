@@ -8,7 +8,7 @@ with ``cell_id`` and ``population`` that satisfies ``PopulationSchema``.
         --raster data/raw/worldpop2026_density.tif \
         --output data/processed/population_h3_sample.parquet
 
-Rasters are git-ignored. See ``docs/population_source.md`` for the product,
+Rasters are git-ignored. See ``docs/decisions/population_source.md`` for the product,
 download URL and checksum behind the sample.
 """
 
@@ -140,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if not args.raster.exists():
         print(f"Raster not found: {args.raster}")
-        print("Rasters are git-ignored. docs/population_source.md lists the download")
+        print("Rasters are git-ignored. docs/decisions/population_source.md lists the download")
         print("URL and the checksum to verify the copy against.")
         return 1
 

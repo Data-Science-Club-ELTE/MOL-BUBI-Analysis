@@ -19,7 +19,7 @@ network:
   network_metadata_file: "data/processed/network_metadata.json"
   network_type: "bike"
   walking_network_type: "walk"
-  elevation_dem_source: "copernicus_glo30_2021"  # docs/dem_source.md
+  elevation_dem_source: "copernicus_glo30_2021"  # docs/decisions/dem_source.md
   # Tiles from the AWS Open Data copy; SHA-256 pins the exact input.
   elevation_dem_dir: "data/raw/dem/copernicus_glo30"
   elevation_dem_tiles:

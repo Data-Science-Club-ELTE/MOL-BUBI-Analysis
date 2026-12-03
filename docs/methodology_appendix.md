@@ -222,7 +222,7 @@ Do not make the following claims in the report, slides or dashboard text. Each i
 | Continuity weight $w$ | 0.25 | `corridors/scoring.py` |
 | Top-k for the comparison view | 10 | `docs/evaluation_metrics.md` §5 |
 | Station snapshot | 2026-10-18, `futar_bicycle_rental_20261018T163442Z.json` | config |
-| Population source | WorldPop 2026 constrained, `hun_pop_2026_CN_100m_R2025A_v1.tif` | config, `docs/population_source.md` |
+| Population source | WorldPop 2026 constrained, `hun_pop_2026_CN_100m_R2025A_v1.tif` | config, `docs/decisions/population_source.md` |
 
 Note: design decision D14 in `bubi-technical-design.md` still lists β = 0.0006666667 m⁻¹; the value in force is 0.0002419675 m⁻¹ (`docs/gravity_model_spec.md` §7).
 
