@@ -17,9 +17,9 @@ Cycle Next is an interactive decision-support tool for MOL Bubi and BKK, Budapes
 | Saidul Islam Nayan | Built the demand model, the station and corridor scoring, and the scenario comparison |
 | Gulzina Karimova | Wrote the technical and quality reports; added data quality checks, catchment analysis and the data dictionary |
 | Aizirek Muradylova | Defined the evaluation metrics; wrote the evaluation and traceability reports; planned the demo |
-| Nehir Percin | Built the station data import and the pipeline; chose the elevation source; wrote the map-matching plan |
+| Nehir Percin | Built the station data import and the pipeline; chose the elevation source; implemented the observed-route converter and wrote the map-matching plan |
 | Robbinson Barros | Built the routing engine with slope handling and lane preference; added station snapping and performance benchmarks |
-| Mina Soydal | Built route volumes, gap detection and corridor ranking; added the corridor test suite |
+| Mina Soydal | Built route volumes, gap detection and merging into corridors and corridor ranking; added the corridor test suite |
 | Doga Musluoglu | Built the dashboard: wireframe, Budapest map, route-volume layer and data exports |
 | Amina Tynybekova | Built the station candidate selection and the scenario runner; ran the sensitivity analysis |
 
@@ -136,6 +136,11 @@ Raw inputs are not in git because of size and licensing. Download them from the 
 - **Coverage has to be judged per direction.** A road with a lane on one side only is still a gap on the other side, and merging the two directions hides that.
 - **Ranking needs determinism.** Averaging neighbour percentiles in row order changed scores in the last digit and could flip a tie, so the percentile average is taken in value order.
 - **Honest stage status beats a broken pipeline.** A stage that waits on unbuilt input reports `BLOCKED` with its issue, so a partially built repository is never mistaken for a finished run.
+
+### Feedback and next steps
+- **Connectivity with existing stations**: For the station-selection phase, proximity to existing stations can be considered as a factor to keep connectivity with the existing stations so proposed stations extend the network instead of being isolated.
+- **Transport hubs**: Taking high-travel areas like train and bus stations into consideration might improve station placement and the demand model of the project.
+>We thank Dr. Tamás Kozsik, Dean of the Faculty of Informatics, for these insightful suggestions.
 
 ### Current reports
 
